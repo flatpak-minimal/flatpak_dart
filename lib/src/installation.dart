@@ -26,12 +26,27 @@ class FlatpakInstallation {
   /// directly. Injectable so the delegation is testable off a real sandbox.
   final HostFlatpak? _host;
 
-  FlatpakInstallation(this.name, {HostFlatpak? host})
-    : _host = host ?? (HostFlatpak.isSandboxed ? HostFlatpak() : null);
+  /// On the host, for the user and system installations: launches as a child
+  /// `flatpak run`, so this process stays out of the app's systemd scope. See
+  /// [HostFlatpak.child]. An installation at a path has no `flatpak run`
+  /// option, and launches in-process.
+  final HostFlatpak? _launcher;
+
+  FlatpakInstallation(this.name, {HostFlatpak? host, HostFlatpak? launcher})
+    : _host = host ?? (HostFlatpak.isSandboxed ? HostFlatpak() : null),
+      _launcher =
+          launcher ??
+          (host == null &&
+                  !HostFlatpak.isSandboxed &&
+                  (name == 'user' || name == 'system')
+              ? HostFlatpak.child(installation: name)
+              : null);
 
   /// Builds an installation that always delegates to [host], regardless of
   /// whether this process is really sandboxed.
-  FlatpakInstallation.delegatingTo(this.name, HostFlatpak host) : _host = host;
+  FlatpakInstallation.delegatingTo(this.name, HostFlatpak host)
+    : _host = host,
+      _launcher = null;
 
   /// Invalidate libflatpak's cached data so subsequent reads return fresh results.
   void dropCaches() => FlatpakBindings.readerDropCaches(_handle);
@@ -297,19 +312,23 @@ class FlatpakInstallation {
 
   /// Launch an installed application in its sandbox.
   /// Completes when the sandbox has been spawned (non-blocking on the app).
-  /// Returns the [FlatpakInstance] libflatpak created for the launch, so
-  /// callers get the instanceId and pid immediately instead of polling
-  /// [listRunning].
+  /// Throws [FlatpakNotFoundException] if [appId] is not installed.
   ///
-  /// [FlatpakInstance.childPid] is resolved on a best-effort basis: libflatpak
-  /// reports it as `0` on a freshly launched instance, so the native side waits
-  /// briefly for bwrap to write it. It is `0` if the app exits before that or
-  /// the wait times out; everything else on the instance is always populated.
+  /// For the user and system installations on the host, and from a sandbox,
+  /// the launch runs `flatpak run` in another process (see [HostFlatpak]) and
+  /// the instance comes from polling `flatpak ps`. If the app has not
+  /// registered within the launch settle, the instance has an empty
+  /// [FlatpakInstance.instanceId] and a [FlatpakInstance.childPid] of `0`.
+  ///
+  /// For an installation at a path, libflatpak launches in-process and returns
+  /// the instance it created. Its [FlatpakInstance.childPid] is best effort:
+  /// libflatpak reports `0` on a fresh instance, so the native side waits
+  /// briefly for bwrap to write it, and it stays `0` if the app exits first or
+  /// the wait times out.
   ///
   /// [activationToken] is a fresh `xdg_activation_v1` token for the app's
-  /// first window. It is only passed on when this process is sandboxed and
-  /// the launch goes through the host; libflatpak's in-process launch takes
-  /// no environment, so there it is ignored.
+  /// first window. The in-process launch takes no environment, so it ignores
+  /// the token.
   Future<FlatpakInstance> launch(
     String appId, {
     String arch = '',
@@ -329,6 +348,23 @@ class FlatpakInstallation {
         commit: commit,
         activationToken: activationToken,
       );
+    }
+    if (_launcher != null) {
+      try {
+        return await _launcher.launch(
+          appId,
+          arch: arch,
+          branch: branch,
+          commit: commit,
+          activationToken: activationToken,
+        );
+      } on FlatpakLaunchException {
+        // The child reports a missing app only by its exit status, with the
+        // message in the log. Resolve the ref so that the caller still gets
+        // FlatpakNotFoundException for it, as from the in-process launch.
+        await getAppInfo(appId, arch: arch, branch: branch);
+        rethrow;
+      }
     }
 
     final port = ReceivePort('flatpak.launch');
