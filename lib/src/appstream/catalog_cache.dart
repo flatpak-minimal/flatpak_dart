@@ -59,7 +59,8 @@ String slugForCache(String value) =>
 ///
 /// 2: appstream_dart 0.4.4, which fixed the IDs of renamed apps, developer
 /// names and screenshot languages. Stamps without a number are older.
-const catalogFormat = 2;
+/// 3: appstream_dart 0.5.0, which fixed the text and language of descriptions.
+const catalogFormat = 3;
 
 /// Sidecar recording which source a database at [dbPath] was built from.
 File catalogStampFile(String dbPath) => File('$dbPath.source');

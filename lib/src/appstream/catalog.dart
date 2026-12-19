@@ -198,6 +198,10 @@ class FlatpakAppStream {
   /// When [remote] is empty every configured remote's catalog is searched.
   /// Returns `null` if no catalog lists [appId]. [language] selects the
   /// translation locale (empty = source strings).
+  ///
+  /// The descriptions of the component and its releases are HTML. To show one
+  /// as plain text, remove the tags and then decode `&lt;`, `&gt;`, `&quot;`
+  /// and, last, `&amp;`.
   Future<ComponentDetail?> componentDetail(
     String appId, {
     String remote = '',
