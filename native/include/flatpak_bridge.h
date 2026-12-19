@@ -127,6 +127,10 @@ void flatpak_worker_cancel_current(void* handle);  // signals GCancellable
 //   0x01 = success sentinel (transaction complete)
 //   0x02 = error (UTF-8 string, uint32_t length-prefix)
 void* flatpak_tx_create(void* worker_handle, Dart_Port port);
+// Run the other operations when one fails. Call it before adding any. Each failure is posted as
+//   0x12 = TransactionFailure (ref and message)
+// and the transaction still ends with 0x02 if there was one.
+void flatpak_tx_continue_on_error(void* handle);
 void flatpak_tx_destroy(void* handle);  // only safe before submit
 void flatpak_tx_add_install(void* handle, const char* remote, const char* ref);
 void flatpak_tx_add_update(void* handle, const char* ref);  // "" = update all

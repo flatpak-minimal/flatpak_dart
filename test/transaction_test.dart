@@ -193,4 +193,130 @@ void main() {
       });
     });
   });
+
+  group('A transaction with a ref that fails', () {
+    late Directory dir;
+    late FlatpakClient client;
+    String runtime(String name) => 'runtime/org.x.$name/x86_64/master';
+    String app(String name) => 'app/org.x.$name/x86_64/master';
+
+    // Exports an app, or a runtime if it has no [needs], to a local repository.
+    void export(String name, {String? needs}) {
+      final build = '${dir.path}/build/$name';
+      Directory('$build/files').createSync(recursive: true);
+      Directory(needs == null ? '$build/usr' : '$build/export').createSync();
+      File('$build/files/$name').writeAsStringSync('content of $name');
+      final uses = 'org.x.${needs ?? name}/x86_64/master';
+      File('$build/metadata').writeAsStringSync(
+        '[${needs == null ? 'Runtime' : 'Application'}]\n'
+        'name=org.x.$name\nruntime=$uses\nsdk=$uses\n',
+      );
+      final result = Process.runSync('flatpak', [
+        'build-export',
+        if (needs == null) ...['--runtime', '--files=files'],
+        '--arch=x86_64',
+        '${dir.path}/repo',
+        build,
+        'master',
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+    }
+
+    Set<String> files() => Directory('${dir.path}/repo/objects')
+        .listSync(recursive: true)
+        .map((e) => e.path)
+        .where((p) => p.endsWith('.filez'))
+        .toSet();
+
+    setUp(() async {
+      dir = Directory.systemTemp.createTempSync('flatpak_dart_');
+      export('Good');
+      export('Other');
+      final before = files();
+      export('Broken');
+      for (final path in files().difference(before)) {
+        File(path).deleteSync();
+      }
+      export('NeedsBroken', needs: 'Broken');
+      export('NeedsMissing', needs: 'Missing');
+
+      Directory('${dir.path}/installation').createSync();
+      client = FlatpakClient.at('${dir.path}/installation');
+      await client.remotes.add(
+        'test',
+        FlatpakRemoteConfig(url: 'file://${dir.path}/repo', gpgVerify: false),
+      );
+    });
+    tearDown(() async {
+      await client.close();
+      dir.deleteSync(recursive: true);
+    });
+
+    // Installs the refs and returns the failure. A transaction that worked
+    // has none.
+    Future<FlatpakTransactionException?> install(
+      List<String> refs, {
+      bool continueOnError = true,
+    }) async {
+      final tx = client.transaction(continueOnError: continueOnError);
+      for (final ref in refs) {
+        tx.addInstall('test', ref);
+      }
+      try {
+        await tx.submit().result;
+        return null;
+      } on FlatpakTransactionException catch (e) {
+        return e;
+      }
+    }
+
+    bool installed(String ref) =>
+        Link('${dir.path}/installation/$ref/active').existsSync();
+
+    for (final (name, bad) in [
+      ('cannot be downloaded', runtime('Broken')),
+      ('is not in the remote', runtime('Missing')),
+      ('needs a runtime that is not there', app('NeedsMissing')),
+    ]) {
+      test('does the others when one $name', () async {
+        final e = await install([runtime('Good'), bad, runtime('Other')]);
+        expect(e!.failures.map((f) => f.ref), [bad]);
+        expect(e.failures.single.message, e.message);
+        expect(installed(runtime('Good')), isTrue);
+        expect(installed(runtime('Other')), isTrue);
+        expect(installed(bad), isFalse);
+      });
+    }
+
+    test('names an app whose runtime failed', () async {
+      final e = await install([app('NeedsBroken'), runtime('Good')]);
+      expect(e!.failures.map((f) => f.ref), [
+        runtime('Broken'),
+        app('NeedsBroken'),
+      ]);
+      expect(e.message, startsWith('2 refs failed'));
+      expect(installed(runtime('Good')), isTrue);
+    });
+
+    test('reports each of them when all fail', () async {
+      final bad = [runtime('Missing'), app('NeedsMissing')];
+      final e = await install(bad);
+      expect(e!.failures.map((f) => f.ref), bad);
+    });
+
+    test('succeeds when nothing fails', () async {
+      expect(await install([runtime('Good'), runtime('Other')]), isNull);
+      expect(installed(runtime('Good')), isTrue);
+      expect(installed(runtime('Other')), isTrue);
+    });
+
+    test('stops at the first one by default', () async {
+      final e = await install([
+        runtime('Broken'),
+        runtime('Good'),
+      ], continueOnError: false);
+      expect(e!.failures, isEmpty);
+      expect(installed(runtime('Good')), isFalse);
+    });
+  });
 }

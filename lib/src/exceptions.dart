@@ -21,6 +21,11 @@ final class FlatpakServiceUnavailableException extends FlatpakException {
 final class FlatpakTransactionException extends FlatpakException {
   final String ref;
 
+  /// What failed, when the transaction went on after a failure. Everything
+  /// else in it was done. Empty for a transaction that stops at the first
+  /// failure, which is the default.
+  final List<FlatpakTransactionFailure> failures;
+
   /// True when another process currently holds the OSTree repo lock.
   /// Typically means GNOME Software, the flatpak CLI, or another
   /// flatpak_dart client is already running a transaction.
@@ -31,7 +36,24 @@ final class FlatpakTransactionException extends FlatpakException {
   /// True when the caller cancelled via FlatpakTransaction.cancel().
   bool get isCancelled => message.contains('Operation was cancelled');
 
-  const FlatpakTransactionException(super.message, {required this.ref});
+  const FlatpakTransactionException(
+    super.message, {
+    required this.ref,
+    this.failures = const [],
+  });
+}
+
+/// One app or runtime that a transaction could not install, update or remove.
+class FlatpakTransactionFailure {
+  /// The full ref. It can be one that the caller did not ask for, such as the
+  /// runtime of an app.
+  final String ref;
+  final String message;
+
+  const FlatpakTransactionFailure({required this.ref, required this.message});
+
+  @override
+  String toString() => '$ref: $message';
 }
 
 /// The requested application or runtime was not found.

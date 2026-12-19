@@ -1,3 +1,11 @@
+## Unreleased
+
+- `transaction(continueOnError: true)` does the remaining operations when one
+  fails, also when an app or its runtime cannot be found. `result` still
+  throws, and the new `FlatpakTransactionException.failures` lists each ref
+  that failed and why. Without it a transaction stops at the first failure, as
+  before.
+
 ## 0.4.1
 
 - `getAppInfo()`, `info()` and `checkRunnable()` throw

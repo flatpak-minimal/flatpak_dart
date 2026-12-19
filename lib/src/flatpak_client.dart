@@ -320,7 +320,13 @@ class FlatpakClient {
       _tx.installBundle(bundlePath);
 
   /// Build a multi-operation transaction.
-  TransactionBuilder transaction() => TransactionBuilder.internal(_tx);
+  ///
+  /// By default it stops at the first operation that fails. With
+  /// [continueOnError] it does the rest. [FlatpakTransaction.result] still
+  /// throws if anything failed, and [FlatpakTransactionException.failures]
+  /// lists what. An app whose runtime failed is in the list too.
+  TransactionBuilder transaction({bool continueOnError = false}) =>
+      TransactionBuilder.internal(_tx, continueOnError: continueOnError);
 
   // ── Remote management ────────────────────────────────────────────────
 

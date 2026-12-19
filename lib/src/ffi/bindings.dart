@@ -229,6 +229,9 @@ external void _workerCancelCurrent(Pointer<Void> handle);
 )
 external Pointer<Void> _txCreate(Pointer<Void> worker, int port);
 
+@Native<Void Function(Pointer<Void>)>(symbol: 'flatpak_tx_continue_on_error')
+external void _txContinueOnError(Pointer<Void> handle);
+
 @Native<Void Function(Pointer<Void>)>(symbol: 'flatpak_tx_destroy')
 external void _txDestroy(Pointer<Void> handle);
 
@@ -642,6 +645,8 @@ abstract final class FlatpakBindings {
   // ── Transaction ────────────────────────────────────────────────────────
   static Pointer<Void> txCreate(Pointer<Void> worker, int port) =>
       _txCreate(worker, port);
+  static void txContinueOnError(Pointer<Void> handle) =>
+      _txContinueOnError(handle);
   static void txDestroy(Pointer<Void> handle) => _txDestroy(handle);
 
   static void txAddInstall(Pointer<Void> handle, String remote, String ref) {

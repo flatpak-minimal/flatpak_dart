@@ -141,6 +141,19 @@ struct glz::meta<RemoteConfig> {
         glz::field("noDeps", &RemoteConfig::noDeps));
 };
 
+// One ref of a transaction that went on without it.
+struct TransactionFailure {
+    std::string ref;
+    std::string message;
+};
+
+template <>
+struct glz::meta<TransactionFailure> {
+    static constexpr auto fields =
+        std::make_tuple(glz::field("ref", &TransactionFailure::ref),
+                        glz::field("message", &TransactionFailure::message));
+};
+
 struct TransactionProgress {
     std::string op;  // "install" | "update" | "uninstall"
     std::string ref;

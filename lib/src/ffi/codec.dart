@@ -230,6 +230,15 @@ abstract final class GlazeCodec {
     );
   }
 
+  /// Decode the ref and message of a 0x12 payload.
+  static (String ref, String message) decodeTransactionFailure(
+    Uint8List data,
+    int offset,
+  ) {
+    final r = _BinaryReader(data, offset);
+    return (r.readString(), r.readString());
+  }
+
   /// Decode an error string from a 0x02 payload.
   /// Format: [0x02] [uint32 LE length] [UTF-8 bytes]
   static String decodeError(Uint8List data, int offset) {

@@ -167,29 +167,191 @@ void TransactionWorker::loop() {
             queue_.pop();
             current_cancel_ = item.cancel;
         }
-        execute(item);
+        if (item.continue_on_error) {
+            execute_continuing(item);
+        } else {
+            execute(item);
+        }
         {
             std::lock_guard lk(mu_);
             current_cancel_ = nullptr;
         }
         g_object_unref(item.cancel);
-        g_object_unref(item.tx);
+        g_clear_object(&item.tx);
     }
+}
+
+static void connect_progress(FlatpakTransaction* tx, const Dart_Port* port) {
+    g_signal_connect(tx, "new-operation", G_CALLBACK(on_new_operation),
+                     const_cast<Dart_Port*>(port));
+    g_signal_connect(tx, "operation-done", G_CALLBACK(on_operation_done),
+                     const_cast<Dart_Port*>(port));
+    g_signal_connect(tx, "choose-remote-for-ref", G_CALLBACK(on_choose_remote_for_ref), nullptr);
 }
 
 void TransactionWorker::execute(const PendingTx& item) {
     g_signal_connect(item.tx, "ready", G_CALLBACK(on_ready), nullptr);
-    g_signal_connect(item.tx, "new-operation", G_CALLBACK(on_new_operation),
-                     const_cast<Dart_Port*>(&item.port));
-    g_signal_connect(item.tx, "operation-done", G_CALLBACK(on_operation_done),
-                     const_cast<Dart_Port*>(&item.port));
-    g_signal_connect(item.tx, "choose-remote-for-ref", G_CALLBACK(on_choose_remote_for_ref),
-                     nullptr);
+    connect_progress(item.tx, &item.port);
 
     g_autoptr(GError) err = nullptr;
     const bool ok = flatpak_transaction_run(item.tx, item.cancel, &err);
 
     ok ? post_sentinel(item.port) : post_error(item.port, err->message);
+}
+
+// ── Continuing after a failure ──────────────────────────────────────────────
+//
+// libflatpak has two ways to fail. Once the operations run, it asks through operation-error whether
+// to go on. Before that, when it looks up the refs and their runtimes, one that cannot be found
+// ends the transaction, and the error does not say which. Then each operation is looked up on its
+// own, and the transaction runs again without those that fail.
+
+namespace {
+
+class Failures {
+   public:
+    explicit Failures(Dart_Port port) : port_(port) {
+    }
+
+    void add(const std::string& ref, const char* message) {
+        if (count_++ == 0) {
+            first_ = message;
+        }
+        post_glaze(port_, 0x12, TransactionFailure{.ref = ref, .message = message});
+    }
+
+    [[nodiscard]] int count() const {
+        return count_;
+    }
+
+    [[nodiscard]] std::string summary() const {
+        return count_ == 1 ? first_
+                           : std::to_string(count_) + " refs failed, the first with: " + first_;
+    }
+
+   private:
+    Dart_Port port_;
+    int count_{0};
+    std::string first_;
+};
+
+struct RunCtx {
+    Failures* failures;
+    GCancellable* cancel;
+    bool look_up_only;
+    bool ready;
+};
+
+gboolean on_ready_continuing(FlatpakTransaction*, gpointer data) {
+    auto* ctx = static_cast<RunCtx*>(data);
+    ctx->ready = true;
+    return ctx->look_up_only ? FALSE : TRUE;
+}
+
+gboolean on_operation_error(FlatpakTransaction*, FlatpakTransactionOperation* op,
+                            const GError* error, gint details, gpointer data) {
+    auto* ctx = static_cast<RunCtx*>(data);
+    if (g_cancellable_is_cancelled(ctx->cancel)) {
+        return FALSE;
+    }
+    // Not fatal means an optional extension, such as a translation. The app works without it.
+    if ((details & FLATPAK_TRANSACTION_ERROR_DETAILS_NON_FATAL) == 0) {
+        ctx->failures->add(safe_str(flatpak_transaction_operation_get_ref(op)), error->message);
+    }
+    return TRUE;
+}
+
+bool add_op(FlatpakTransaction* tx, const TxOp& op, GError** err) {
+    switch (op.kind) {
+        case TxOp::Kind::Install:
+            return flatpak_transaction_add_install(tx, op.remote.c_str(), op.target.c_str(),
+                                                   nullptr, err);
+        case TxOp::Kind::Update:
+            return flatpak_transaction_add_update(tx, op.target.c_str(), nullptr, nullptr, err);
+        case TxOp::Kind::Uninstall:
+            return flatpak_transaction_add_uninstall(tx, op.target.c_str(), err);
+        case TxOp::Kind::InstallBundle: {
+            g_autoptr(GFile) file = g_file_new_for_path(op.target.c_str());
+            return flatpak_transaction_add_install_bundle(tx, file, nullptr, err);
+        }
+    }
+    return false;
+}
+
+// Runs the operations, or only looks them up. Moves those that could not be added to failures.
+// On return ctx.ready tells whether libflatpak found everything it needs.
+bool run_ops(FlatpakInstallation* inst, std::vector<TxOp>& ops, const Dart_Port* port, RunCtx& ctx,
+             GError** err) {
+    ctx.ready = false;
+    g_autoptr(FlatpakTransaction) tx =
+        flatpak_transaction_new_for_installation(inst, ctx.cancel, err);
+    if (!tx) {
+        return false;
+    }
+    std::vector<TxOp> added;
+    for (auto& op : ops) {
+        g_autoptr(GError) add_err = nullptr;
+        if (add_op(tx, op, &add_err)) {
+            added.push_back(std::move(op));
+        } else {
+            ctx.failures->add(op.target, add_err ? add_err->message : "could not be added");
+        }
+    }
+    ops = std::move(added);
+    if (ops.empty()) {
+        ctx.ready = true;
+        return true;
+    }
+    g_signal_connect(tx, "ready", G_CALLBACK(on_ready_continuing), &ctx);
+    g_signal_connect(tx, "operation-error", G_CALLBACK(on_operation_error), &ctx);
+    if (ctx.look_up_only) {
+        g_signal_connect(tx, "choose-remote-for-ref", G_CALLBACK(on_choose_remote_for_ref),
+                         nullptr);
+    } else {
+        connect_progress(tx, port);
+    }
+    return flatpak_transaction_run(tx, ctx.cancel, err);
+}
+
+}  // anonymous namespace
+
+void TransactionWorker::execute_continuing(const PendingTx& item) {
+    Failures failures(item.port);
+    RunCtx ctx{.failures = &failures, .cancel = item.cancel, .look_up_only = false, .ready = false};
+    std::vector<TxOp> ops = item.ops;
+
+    g_autoptr(GError) err = nullptr;
+    bool ok = run_ops(inst_, ops, &item.port, ctx, &err);
+
+    if (!ok && !ctx.ready && !g_cancellable_is_cancelled(item.cancel)) {
+        std::vector<TxOp> found;
+        ctx.look_up_only = true;
+        for (const auto& op : ops) {
+            std::vector<TxOp> one{op};
+            g_autoptr(GError) op_err = nullptr;
+            if (run_ops(inst_, one, &item.port, ctx, &op_err) || ctx.ready) {
+                found.push_back(op);
+            } else if (g_cancellable_is_cancelled(item.cancel)) {
+                break;
+            } else {
+                failures.add(op.target, op_err ? op_err->message : "could not be looked up");
+            }
+        }
+        // If each is fine on its own, the first error stands.
+        if (found.size() < ops.size()) {
+            ctx.look_up_only = false;
+            g_clear_error(&err);
+            ok = found.empty() || run_ops(inst_, found, &item.port, ctx, &err);
+        }
+    }
+
+    if (!ok) {
+        post_error(item.port, err ? err->message : "the transaction failed");
+    } else if (failures.count() > 0) {
+        post_error(item.port, failures.summary().c_str());
+    } else {
+        post_sentinel(item.port);
+    }
 }
 
 // ── C ABI — worker ──────────────────────────────────────────────────────────
@@ -244,6 +406,14 @@ void* flatpak_tx_create(void* worker_handle, Dart_Port port) {
     return h;
 }
 
+void flatpak_tx_continue_on_error(void* handle) {
+    auto* h = static_cast<TxHandle*>(handle);
+    if (!h) {
+        return;
+    }
+    h->continue_on_error = true;
+}
+
 void flatpak_tx_destroy(void* handle) {
     auto* h = static_cast<TxHandle*>(handle);
     if (!h) {
@@ -263,6 +433,10 @@ void flatpak_tx_add_install(void* handle, const char* remote, const char* ref) {
     if (!h || !h->tx) {
         return;
     }
+    if (h->continue_on_error) {
+        h->ops.push_back({.kind = TxOp::Kind::Install, .remote = remote, .target = ref});
+        return;
+    }
     g_autoptr(GError) err = nullptr;
     if (!flatpak_transaction_add_install(h->tx, remote, ref, nullptr, &err)) {
         post_error(h->port, err ? err->message : "add_install failed");
@@ -272,6 +446,10 @@ void flatpak_tx_add_install(void* handle, const char* remote, const char* ref) {
 void flatpak_tx_add_update(void* handle, const char* ref) {
     auto* h = static_cast<TxHandle*>(handle);
     if (!h || !h->tx) {
+        return;
+    }
+    if (h->continue_on_error) {
+        h->ops.push_back({.kind = TxOp::Kind::Update, .remote = {}, .target = ref});
         return;
     }
     g_autoptr(GError) err = nullptr;
@@ -285,6 +463,10 @@ void flatpak_tx_add_uninstall(void* handle, const char* ref) {
     if (!h || !h->tx) {
         return;
     }
+    if (h->continue_on_error) {
+        h->ops.push_back({.kind = TxOp::Kind::Uninstall, .remote = {}, .target = ref});
+        return;
+    }
     g_autoptr(GError) err = nullptr;
     if (!flatpak_transaction_add_uninstall(h->tx, ref, &err)) {
         post_error(h->port, err ? err->message : "add_uninstall failed");
@@ -294,6 +476,10 @@ void flatpak_tx_add_uninstall(void* handle, const char* ref) {
 void flatpak_tx_add_install_bundle(void* handle, const char* bundle_path) {
     auto* h = static_cast<TxHandle*>(handle);
     if (!h || !h->tx) {
+        return;
+    }
+    if (h->continue_on_error) {
+        h->ops.push_back({.kind = TxOp::Kind::InstallBundle, .remote = {}, .target = bundle_path});
         return;
     }
     g_autoptr(GError) err = nullptr;
@@ -317,10 +503,12 @@ void flatpak_tx_submit(void* handle) {
         .tx = h->tx,
         .cancel = h->cancel,
         .port = h->port,
+        .continue_on_error = h->continue_on_error,
+        .ops = std::move(h->ops),
     };
     h->tx = nullptr;  // worker owns it now
     h->cancel = nullptr;
-    h->worker->enqueue(ptx);
+    h->worker->enqueue(std::move(ptx));
 }
 
 }  // extern "C"
