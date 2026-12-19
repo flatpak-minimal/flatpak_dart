@@ -180,15 +180,17 @@ class FlatpakClient {
 
   /// Launch an installed application in its sandbox ("tap to open").
   /// Pass empty [arch]/[branch]/[commit] to use the installed defaults.
-  /// Returns the [FlatpakInstance] libflatpak created for the launch.
+  /// Returns the [FlatpakInstance] of the launch.
   ///
   /// [FlatpakInstance.childPid] is best-effort — `0` if the app exits before
-  /// bwrap publishes it. Every other field is always populated.
+  /// bwrap publishes it. If the app does not register with flatpak in time,
+  /// [FlatpakInstance.instanceId] is empty too. See
+  /// [FlatpakInstallation.launch].
   ///
   /// [activationToken] is a fresh `xdg_activation_v1` token, requested from
   /// the compositor against the caller's window just before the launch, so
-  /// the app's first window gets focus. It is only passed on when this process
-  /// is sandboxed and the launch goes through the host.
+  /// the app's first window gets focus. It is ignored only for an installation
+  /// at a path on the host, which launches in-process.
   Future<FlatpakInstance> launch(
     String appId, {
     String arch = '',

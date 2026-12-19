@@ -1,4 +1,4 @@
-## Unreleased
+## 0.4.0
 
 - On the host, `launch()` for the user and system installations runs a child
   `flatpak run` instead of launching in-process. libflatpak puts the caller's
@@ -28,13 +28,21 @@
   (gamescope's `gamescope-0`, for one), so the host's real display is unknown,
   and the launch behaves as it did before.
 
-- `launch()` and `launchWithPermissions()` take an `activationToken`. When the
-  caller is sandboxed and the launch goes through `flatpak-spawn --host`, it is
-  passed to the app as `XDG_ACTIVATION_TOKEN`, so the compositor gives the
-  app's first window focus. The token has to be a fresh one, requested through
-  `xdg_activation_v1` against the caller's own window just before the launch;
-  the one the caller was started with has already been used and is never
-  forwarded. The in-process libflatpak launch ignores it.
+- `launch()` and `launchWithPermissions()` take an `activationToken`. It is
+  passed to the app as `XDG_ACTIVATION_TOKEN`, from a sandboxed caller and on
+  the host alike, so the compositor gives the app's first window focus. The
+  token has to be a fresh one, requested through `xdg_activation_v1` against
+  the caller's own window just before the launch; the one the caller was
+  started with has already been used and is never forwarded. The in-process
+  launch, used only for an installation at a path, ignores it.
+
+- The native library builds for 32-bit hosts again. Lengths are 64-bit on the
+  wire, and reading them into a 32-bit `size_t` was a compile error in one
+  place and a silent truncation, which could pass the bounds check, in others.
+  They are now checked before they are narrowed. Nothing changes on a 64-bit
+  host.
+
+- Require `appstream_dart` 0.4.3, the first release that builds with libc++ 23.
 
 ## 0.3.0
 
