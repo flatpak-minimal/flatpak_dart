@@ -1,3 +1,13 @@
+## Unreleased
+
+- **Breaking:** require appstream_dart 0.5.0, which escapes `&`, `<`, `>` and
+  `"` in the text of descriptions. Apps that show a description as plain text
+  have to decode these after removing the tags.
+- Words next to `<em>` and `<code>` in descriptions no longer run together, and
+  with a `language`, descriptions, release notes and captions are in that
+  language too.
+- Catalogs stored by earlier versions are read again once.
+
 ## 0.5.2
 
 - Fix upgrades building the previous version's native code. The build hook
