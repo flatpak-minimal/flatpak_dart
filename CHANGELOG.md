@@ -1,4 +1,4 @@
-## Unreleased
+## 0.6.0
 
 - **Breaking:** require appstream_dart 0.5.0, which escapes `&`, `<`, `>` and
   `"` in the text of descriptions. Apps that show a description as plain text
