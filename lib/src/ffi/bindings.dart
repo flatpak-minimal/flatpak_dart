@@ -264,6 +264,11 @@ external void _txSubmit(Pointer<Void> handle);
 @Native<Pointer<Void> Function(Int64)>(symbol: 'flatpak_user_remote_create')
 external Pointer<Void> _userRemoteCreate(int port);
 
+@Native<Pointer<Void> Function(Pointer<Utf8>, Int64)>(
+  symbol: 'flatpak_path_remote_create',
+)
+external Pointer<Void> _pathRemoteCreate(Pointer<Utf8> path, int port);
+
 @Native<Void Function(Pointer<Void>)>(symbol: 'flatpak_user_remote_destroy')
 external void _userRemoteDestroy(Pointer<Void> handle);
 
@@ -683,6 +688,16 @@ abstract final class FlatpakBindings {
   static Pointer<Void> userRemoteCreate(int port) {
     _ensureInitialized();
     return _userRemoteCreate(port);
+  }
+
+  static Pointer<Void> pathRemoteCreate(String path, int port) {
+    _ensureInitialized();
+    final p = path.toNativeUtf8();
+    try {
+      return _pathRemoteCreate(p, port);
+    } finally {
+      calloc.free(p);
+    }
   }
 
   static void userRemoteDestroy(Pointer<Void> handle) =>

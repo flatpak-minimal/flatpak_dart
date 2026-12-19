@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:flatpak_dart/flatpak_dart.dart';
 import 'package:test/test.dart';
 
@@ -156,6 +158,43 @@ void main() {
 
     test('beta URL differs from stable', () {
       expect(KnownRemotes.flathubBeta.url, isNot(KnownRemotes.flathub.url));
+    });
+  });
+
+  group('Remotes of an installation at a path', () {
+    late Directory dir;
+    late FlatpakClient client;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('flatpak_dart_');
+      client = FlatpakClient.at(dir.path);
+    });
+    tearDown(() async {
+      await client.close();
+      dir.deleteSync(recursive: true);
+    });
+
+    // Named so that it could not be mistaken for a real one, if these writes
+    // ever went to another installation again.
+    const name = 'flatpak-dart-test';
+    const config = FlatpakRemoteConfig(
+      url: 'https://example.invalid/repo',
+      gpgVerify: false,
+    );
+    String repoConfig() => File('${dir.path}/repo/config').readAsStringSync();
+
+    test('are added there', () async {
+      await client.remotes.add(name, config);
+      expect(repoConfig(), contains('[remote "$name"]'));
+      client.dropCaches();
+      expect((await client.listRemotes()).map((r) => r.name), [name]);
+    });
+
+    test('are changed and removed there', () async {
+      await client.remotes.add(name, config);
+      await client.remotes.disable(name);
+      expect(repoConfig(), contains('xa.disable=true'));
+      await client.remotes.remove(name);
+      expect(repoConfig(), isNot(contains(name)));
     });
   });
 }

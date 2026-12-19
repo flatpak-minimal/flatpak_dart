@@ -9,6 +9,7 @@
 
 #include "flatpak_bridge.h"
 #include "flatpak_post.h"
+#include "open_installation.h"
 
 // ── Post helpers ────────────────────────────────────────────────────────────
 
@@ -193,22 +194,10 @@ void TransactionWorker::execute(const PendingTx& item) {
 
 // ── C ABI — worker ──────────────────────────────────────────────────────────
 
-static FlatpakInstallation* open_installation(const char* name) {
-    g_autoptr(GError) err = nullptr;
-    if (g_strcmp0(name, "user") == 0) {
-        return flatpak_installation_new_user(nullptr, &err);
-    }
-    if (g_strcmp0(name, "system") == 0) {
-        return flatpak_installation_new_system(nullptr, &err);
-    }
-    g_autoptr(GFile) path = g_file_new_for_path(name);
-    return flatpak_installation_new_for_path(path, false, nullptr, &err);
-}
-
 extern "C" {
 
 void* flatpak_worker_create(const char* installation) {
-    auto* inst = open_installation(installation);
+    auto* inst = open_installation(installation, nullptr);
     if (!inst) {
         return nullptr;
     }

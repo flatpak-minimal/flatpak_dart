@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "open_installation.h"
+
 // ── Post helpers (local to this TU) ─────────────────────────────────────────
 
 namespace {
@@ -75,18 +77,6 @@ static gpointer monitor_thread_func(gpointer data) {
     return nullptr;
 }
 
-static FlatpakInstallation* open_installation_for_monitor(const char* name) {
-    g_autoptr(GError) err = nullptr;
-    if (g_strcmp0(name, "user") == 0) {
-        return flatpak_installation_new_user(nullptr, &err);
-    }
-    if (g_strcmp0(name, "system") == 0) {
-        return flatpak_installation_new_system(nullptr, &err);
-    }
-    g_autoptr(GFile) path = g_file_new_for_path(name);
-    return flatpak_installation_new_for_path(path, false, nullptr, &err);
-}
-
 // ── C ABI ───────────────────────────────────────────────────────────────────
 
 extern "C" {
@@ -96,7 +86,7 @@ void flatpak_bridge_init(void* dart_api_dl_data) {
 }
 
 void* flatpak_monitor_create(Dart_Port event_port, const char* installation) {
-    auto* inst = open_installation_for_monitor(installation);
+    auto* inst = open_installation(installation, nullptr);
     if (!inst) {
         return nullptr;
     }
