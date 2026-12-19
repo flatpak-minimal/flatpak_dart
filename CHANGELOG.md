@@ -1,3 +1,13 @@
+## Unreleased
+
+- Permission decisions are stored where xdg-desktop-portal reads them. Those
+  for notifications, background and USB were under another name, and those for
+  location in another format, so the portals ignored them. An app could send
+  notifications that the user had denied. Earlier decisions for these four
+  count as not set, so `launchWithPermissions()` asks again.
+- `removeAllForApp()` also removes what the portals stored for the app, and
+  what earlier versions stored under the other names.
+
 ## 0.5.0
 
 - `transaction(continueOnError: true)` does the remaining operations when one

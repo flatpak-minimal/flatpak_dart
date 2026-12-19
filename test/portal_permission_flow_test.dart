@@ -100,13 +100,13 @@ void main() {
           (set.values[4] as DBusArray).children
               .map((e) => (e as DBusString).value)
               .toList(),
-          ['yes'],
+          ['EXACT', '0'],
         );
         await flow.close();
       },
     );
 
-    test('denied response persists "no"', () async {
+    test('denied response persists a denial', () async {
       final flow = flowFor([
         _p('Session Bus Policy', 'org.freedesktop.portal.Location', 'talk'),
       ]);
@@ -116,10 +116,10 @@ void main() {
       final result = await flow.ensureLaunchPermissions('org.x');
       expect(result['location'], PermissionStatus.denied);
       final set = fake.calls.singleWhere((c) => c.member == 'SetPermission');
-      expect((set.values[4] as DBusArray).children.length, 1);
+      expect((set.values[4] as DBusArray).children.length, 2);
       expect(
         ((set.values[4] as DBusArray).children.first as DBusString).value,
-        'no',
+        'NONE',
       );
       await flow.close();
     });
@@ -129,7 +129,7 @@ void main() {
         _p('Session Bus Policy', 'org.freedesktop.portal.Location', 'talk'),
       ]);
       fake.replies['GetPermission'] = [
-        DBusArray.string(const ['yes']),
+        DBusArray.string(const ['EXACT', '1700000000']),
       ];
       var prompted = false;
       flow.requests.listen((_) => prompted = true);
