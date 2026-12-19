@@ -11,6 +11,7 @@
 #include "flatpak_bridge.h"
 #include "flatpak_post.h"
 #include "flatpak_types.h"
+#include "open_installation.h"
 
 // ── Helpers (shared with installation_reader.cpp) ───────────────────────────
 
@@ -97,22 +98,14 @@ struct RemoteBridge {
     FlatpakInstallation* installation;
 };
 
-static FlatpakInstallation* open_user_installation(Dart_Port port) {
+static void* create_bridge(const char* installation, Dart_Port port) {
     g_autoptr(GError) err = nullptr;
-    auto* inst = flatpak_installation_new_user(nullptr, &err);
+    auto* inst = open_installation(installation, &err);
     if (!inst) {
-        post_error(port, err ? err->message : "could not open the user installation");
+        post_error(port, err ? err->message : "could not open the installation");
+        return nullptr;
     }
-    return inst;
-}
-
-static FlatpakInstallation* open_system_installation(Dart_Port port) {
-    g_autoptr(GError) err = nullptr;
-    auto* inst = flatpak_installation_new_system(nullptr, &err);
-    if (!inst) {
-        post_error(port, err ? err->message : "could not open the system installation");
-    }
-    return inst;
+    return new RemoteBridge{port, inst};
 }
 
 // ── User remote C ABI ───────────────────────────────────────────────────────
@@ -120,12 +113,11 @@ static FlatpakInstallation* open_system_installation(Dart_Port port) {
 extern "C" {
 
 void* flatpak_user_remote_create(Dart_Port result_port) {
-    auto* inst = open_user_installation(result_port);
-    if (!inst) {
-        return nullptr;
-    }
-    auto* b = new RemoteBridge{result_port, inst};
-    return b;
+    return create_bridge("user", result_port);
+}
+
+void* flatpak_path_remote_create(const char* path, Dart_Port result_port) {
+    return create_bridge(path, result_port);
 }
 
 void flatpak_user_remote_destroy(void* handle) {
@@ -294,12 +286,7 @@ void flatpak_user_remote_update(void* handle, const char* name) {
 // ── System remote C ABI (same logic, system installation) ───────────────────
 
 void* flatpak_system_remote_create(Dart_Port result_port) {
-    auto* inst = open_system_installation(result_port);
-    if (!inst) {
-        return nullptr;
-    }
-    auto* b = new RemoteBridge{result_port, inst};
-    return b;
+    return create_bridge("system", result_port);
 }
 
 void flatpak_system_remote_destroy(void* handle) {

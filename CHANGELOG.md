@@ -10,6 +10,12 @@
   `FlatpakTransactionException`, and remote changes with
   `FlatpakRemoteException`, instead of crashing too.
 
+- `FlatpakClient.at()` changes the installation at its path. Adding, changing
+  or removing a remote used to change the user installation instead, and
+  installs, updates and uninstalls were sent to flatpak's system helper, which
+  does not know the path. The caller now needs write access to the path. A path
+  that is a configured system installation still goes through the helper.
+
 ## 0.4.0
 
 - On the host, `launch()` for the user and system installations runs a child

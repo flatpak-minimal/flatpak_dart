@@ -91,6 +91,8 @@ void flatpak_reader_list_missing_extensions(void* handle, Dart_Port port, const 
 
 // ── User-installation remote management (no polkit required) ─────────────
 void* flatpak_user_remote_create(Dart_Port result_port);
+// For the installation at a path; used with the flatpak_user_remote_* functions below.
+void* flatpak_path_remote_create(const char* path, Dart_Port result_port);
 void flatpak_user_remote_destroy(void* handle);
 void flatpak_user_remote_add(void* handle, const char* name, const uint8_t* config_buf,
                              int64_t config_len, bool if_not_exists);

@@ -30,6 +30,7 @@ add_library(flatpak_nc SHARED
     src/app_metadata.cpp          # Pure readers over an app's metadata keyfile
     src/child_reaper.cpp          # One thread reaping every child we spawn
     src/installation_reader.cpp   # All read-only libflatpak queries
+    src/open_installation.cpp     # Opens user, system, or a path
     src/user_remote_bridge.cpp    # Remote CRUD for user installations
     $<TARGET_OBJECTS:dart_api_dl>
 )

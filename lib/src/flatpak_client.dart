@@ -51,6 +51,11 @@ class FlatpakClient {
     return FlatpakClient._(inst, TransactionBridge.create('user'), false);
   }
 
+  /// A client for the installation at the absolute [path].
+  ///
+  /// Changes are written to [path] directly, so the caller needs write access
+  /// to it. If [path] is one of the configured system installations they go
+  /// through flatpak's system helper, as with [FlatpakClient.system].
   factory FlatpakClient.at(String path) {
     final inst = FlatpakInstallation(path);
     return FlatpakClient._(inst, TransactionBridge.create(path), false);

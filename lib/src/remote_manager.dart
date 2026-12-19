@@ -72,7 +72,7 @@ class FlatpakRemoteManager {
       );
       FlatpakBindings.systemRemoteAdd(handle, name, buf, ifNotExists);
     } else {
-      final handle = FlatpakBindings.userRemoteCreate(port.sendPort.nativePort);
+      final handle = _openForWrite(port.sendPort.nativePort);
       FlatpakBindings.userRemoteAdd(handle, name, buf, ifNotExists);
     }
 
@@ -101,7 +101,7 @@ class FlatpakRemoteManager {
         ifNotExists,
       );
     } else {
-      final handle = FlatpakBindings.userRemoteCreate(port.sendPort.nativePort);
+      final handle = _openForWrite(port.sendPort.nativePort);
       FlatpakBindings.userRemoteAddFromFile(
         handle,
         name,
@@ -127,7 +127,7 @@ class FlatpakRemoteManager {
       );
       FlatpakBindings.systemRemoteModify(handle, name, buf);
     } else {
-      final handle = FlatpakBindings.userRemoteCreate(port.sendPort.nativePort);
+      final handle = _openForWrite(port.sendPort.nativePort);
       FlatpakBindings.userRemoteModify(handle, name, buf);
     }
 
@@ -167,7 +167,7 @@ class FlatpakRemoteManager {
       );
       FlatpakBindings.systemRemoteRemove(handle, name, force);
     } else {
-      final handle = FlatpakBindings.userRemoteCreate(port.sendPort.nativePort);
+      final handle = _openForWrite(port.sendPort.nativePort);
       FlatpakBindings.userRemoteRemove(handle, name, force);
     }
 
@@ -187,12 +187,18 @@ class FlatpakRemoteManager {
       );
       FlatpakBindings.systemRemoteUpdate(handle, name);
     } else {
-      final handle = FlatpakBindings.userRemoteCreate(port.sendPort.nativePort);
+      final handle = _openForWrite(port.sendPort.nativePort);
       FlatpakBindings.userRemoteUpdate(handle, name);
     }
 
     return completer.future;
   }
+
+  /// A handle for changing the remotes of the user installation, or of the one
+  /// at a path.
+  Pointer<Void> _openForWrite(int port) => _installation.name == 'user'
+      ? FlatpakBindings.userRemoteCreate(port)
+      : FlatpakBindings.pathRemoteCreate(_installation.name, port);
 
   void _listenForResult(ReceivePort port, Completer<void> completer) {
     port.listen((dynamic msg) {
