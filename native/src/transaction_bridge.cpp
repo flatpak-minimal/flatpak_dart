@@ -428,6 +428,13 @@ void flatpak_tx_destroy(void* handle) {
     delete h;
 }
 
+// Reports the failure and drops the transaction, so that submitting it does not run the operations
+// that could be added. The caller has been told that it failed.
+static void give_up(TxHandle* h, const char* message) {
+    post_error(h->port, message);
+    g_clear_object(&h->tx);
+}
+
 void flatpak_tx_add_install(void* handle, const char* remote, const char* ref) {
     auto* h = static_cast<TxHandle*>(handle);
     if (!h || !h->tx) {
@@ -439,7 +446,7 @@ void flatpak_tx_add_install(void* handle, const char* remote, const char* ref) {
     }
     g_autoptr(GError) err = nullptr;
     if (!flatpak_transaction_add_install(h->tx, remote, ref, nullptr, &err)) {
-        post_error(h->port, err ? err->message : "add_install failed");
+        give_up(h, err ? err->message : "add_install failed");
     }
 }
 
@@ -454,7 +461,7 @@ void flatpak_tx_add_update(void* handle, const char* ref) {
     }
     g_autoptr(GError) err = nullptr;
     if (!flatpak_transaction_add_update(h->tx, ref, nullptr, nullptr, &err)) {
-        post_error(h->port, err ? err->message : "add_update failed");
+        give_up(h, err ? err->message : "add_update failed");
     }
 }
 
@@ -469,7 +476,7 @@ void flatpak_tx_add_uninstall(void* handle, const char* ref) {
     }
     g_autoptr(GError) err = nullptr;
     if (!flatpak_transaction_add_uninstall(h->tx, ref, &err)) {
-        post_error(h->port, err ? err->message : "add_uninstall failed");
+        give_up(h, err ? err->message : "add_uninstall failed");
     }
 }
 
@@ -485,7 +492,7 @@ void flatpak_tx_add_install_bundle(void* handle, const char* bundle_path) {
     g_autoptr(GError) err = nullptr;
     g_autoptr(GFile) file = g_file_new_for_path(bundle_path);
     if (!flatpak_transaction_add_install_bundle(h->tx, file, nullptr, &err)) {
-        post_error(h->port, err ? err->message : "add_install_bundle failed");
+        give_up(h, err ? err->message : "add_install_bundle failed");
     }
 }
 
@@ -495,8 +502,7 @@ void flatpak_tx_submit(void* handle) {
         return;
     }
     if (!h->tx) {
-        post_error(h->port, "No transaction created");
-        return;
+        return;  // given up, and reported already
     }
     // Transfer ownership to the worker
     PendingTx ptx{
