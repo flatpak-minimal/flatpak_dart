@@ -1,4 +1,4 @@
-## Unreleased
+## 0.5.1
 
 - Permission decisions are stored where xdg-desktop-portal reads them. Those
   for notifications, background and USB were under another name, and those for
