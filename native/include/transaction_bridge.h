@@ -7,6 +7,7 @@
 //   0x10 = TransactionProgress (in-flight)
 //   0x01 = success sentinel
 //   0x02 = error (glaze-encoded string)
+//   0x12 = one ref failed, the transaction goes on (TransactionFailure)
 #pragma once
 #include <flatpak/flatpak.h>
 
@@ -15,9 +16,19 @@
 #include <queue>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "dart_api_dl.h"
 #include "flatpak_types.h"
+
+// ── TxOp — an operation a caller asked for ───────────────────────────────
+
+struct TxOp {
+    enum class Kind { Install, Update, Uninstall, InstallBundle };
+    Kind kind;
+    std::string remote;  // Install only
+    std::string target;  // the ref, or the path of a bundle
+};
 
 // ── PendingTx — one per batch of operations ──────────────────────────────
 
@@ -25,6 +36,11 @@ struct PendingTx {
     FlatpakTransaction* tx;  // transfer-full
     GCancellable* cancel;
     Dart_Port port;  // single port: 0x10=progress, 0x01=done, 0x02=err
+
+    // Run the rest when one fails. The worker then builds its own transactions from ops, and tx is
+    // null.
+    bool continue_on_error{false};
+    std::vector<TxOp> ops;
 };
 
 // ── ProgressCtx — per-operation context for the progress signal ──────────
@@ -70,6 +86,7 @@ class TransactionWorker {
    private:
     void loop();
     void execute(const PendingTx& item);
+    void execute_continuing(const PendingTx& item);
 
     FlatpakInstallation* inst_;
     std::thread thread_;
@@ -87,4 +104,6 @@ struct TxHandle {
     FlatpakTransaction* tx;
     GCancellable* cancel;
     Dart_Port port;
+    bool continue_on_error{false};
+    std::vector<TxOp> ops;
 };

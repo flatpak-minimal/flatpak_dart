@@ -19,7 +19,7 @@ jobs:
           sudo apt-get update -qq || true
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build gcc g++ \
-            libflatpak-dev libglib2.0-dev \
+            flatpak libflatpak-dev libglib2.0-dev \
             libgtest-dev gcovr \
             libsqlite3-dev
       - uses: dart-lang/setup-dart@v1

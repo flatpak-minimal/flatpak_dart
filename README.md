@@ -19,7 +19,7 @@ no subprocess spawning, no text parsing.
 | App details | `client.info(appId)` |
 | Install / update / uninstall | `client.install()`, `.update()`, `.uninstall()` |
 | Transaction progress | `tx.progress` stream (percentage, bytes, status) |
-| Batch transactions | `client.transaction()..addInstall()..addUpdate()` |
+| Batch transactions | `client.transaction()..addInstall()..addUpdate()`, with `continueOnError` to do the rest when one fails |
 | Remote CRUD | `client.remotes.add()`, `.modify()`, `.remove()` |
 | Remote browsing | `client.remotes.listApps(name)` stream |
 | Subset filtering | `client.remotes.modifySubset(name, RemoteSubset.verified)` |

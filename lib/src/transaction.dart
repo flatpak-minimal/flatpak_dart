@@ -120,6 +120,7 @@ class TransactionBridge {
     final port = ReceivePort('flatpak.tx');
     final ctrl = StreamController<TransactionProgress>.broadcast();
     final done = Completer<void>();
+    final failures = <FlatpakTransactionFailure>[];
 
     final txHandle = FlatpakBindings.txCreate(
       _workerHandle,
@@ -145,13 +146,20 @@ class TransactionBridge {
               ),
             );
           }
+        case 0x12:
+          final (ref, message) = GlazeCodec.decodeTransactionFailure(msg, 1);
+          failures.add(FlatpakTransactionFailure(ref: ref, message: message));
         case 0x01:
           ctrl.close();
           if (!done.isCompleted) done.complete();
           port.close();
         case 0x02:
           final err = GlazeCodec.decodeError(msg, 1);
-          final ex = FlatpakTransactionException(err, ref: '');
+          final ex = FlatpakTransactionException(
+            err,
+            ref: '',
+            failures: List.unmodifiable(failures),
+          );
           ctrl.addError(ex);
           if (!done.isCompleted) done.completeError(ex);
           port.close();
@@ -180,6 +188,7 @@ class TransactionBridge {
       _submit((h) => FlatpakBindings.txAddInstallBundle(h, path));
 
   FlatpakTransaction submitBuilder(TransactionBuilder b) => _submit((h) {
+    if (b._continueOnError) FlatpakBindings.txContinueOnError(h);
     for (final op in b._ops) {
       op(h);
     }
@@ -193,9 +202,11 @@ class TransactionBridge {
 class TransactionBuilder {
   final List<void Function(Pointer<Void> txHandle)> _ops = [];
   final TransactionBridge _bridge;
+  final bool _continueOnError;
 
   /// Internal constructor — use [FlatpakClient.transaction] instead.
-  TransactionBuilder.internal(this._bridge);
+  TransactionBuilder.internal(this._bridge, {bool continueOnError = false})
+    : _continueOnError = continueOnError;
 
   TransactionBuilder addInstall(String remote, String ref) {
     _ops.add((h) => FlatpakBindings.txAddInstall(h, remote, ref));

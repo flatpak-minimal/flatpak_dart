@@ -33,6 +33,7 @@ TEST(NullHandleCABI, TransactionFunctionsIgnoreIt) {
     flatpak_tx_add_update(nullptr, "ref");
     flatpak_tx_add_uninstall(nullptr, "ref");
     flatpak_tx_add_install_bundle(nullptr, "path");
+    flatpak_tx_continue_on_error(nullptr);
     flatpak_tx_submit(nullptr);
     flatpak_tx_destroy(nullptr);
 }
