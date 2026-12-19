@@ -6,7 +6,9 @@
   `launch()` now keeps the launch error in that case.
 - An installation that cannot be opened, such as one with a corrupt repository
   config, now throws `FlatpakServiceUnavailableException` when it is read. It
-  used to crash the process.
+  used to crash the process. Installs, updates and uninstalls on it fail with
+  `FlatpakTransactionException`, and remote changes with
+  `FlatpakRemoteException`, instead of crashing too.
 
 ## 0.4.0
 

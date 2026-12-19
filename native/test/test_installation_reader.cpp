@@ -23,6 +23,35 @@ TEST(InstallationReaderCABI, CreateSystemMayFail) {
     }
 }
 
+// ── Null handles ────────────────────────────────────────────────────────────
+// The create functions return null when the installation cannot be opened, and have already
+// reported the error. What the caller does with the handle next must not crash.
+TEST(NullHandleCABI, TransactionFunctionsIgnoreIt) {
+    flatpak_worker_cancel_current(nullptr);
+    flatpak_worker_destroy(nullptr);
+    flatpak_tx_add_install(nullptr, "remote", "ref");
+    flatpak_tx_add_update(nullptr, "ref");
+    flatpak_tx_add_uninstall(nullptr, "ref");
+    flatpak_tx_add_install_bundle(nullptr, "path");
+    flatpak_tx_submit(nullptr);
+    flatpak_tx_destroy(nullptr);
+}
+
+TEST(NullHandleCABI, RemoteFunctionsIgnoreIt) {
+    flatpak_user_remote_add(nullptr, "name", nullptr, 0, false);
+    flatpak_user_remote_add_from_file(nullptr, "name", "path", false);
+    flatpak_user_remote_modify(nullptr, "name", nullptr, 0);
+    flatpak_user_remote_remove(nullptr, "name", false);
+    flatpak_user_remote_update(nullptr, "name");
+    flatpak_user_remote_destroy(nullptr);
+    flatpak_system_remote_add(nullptr, "name", nullptr, 0, false);
+    flatpak_system_remote_add_from_file(nullptr, "name", "path", false);
+    flatpak_system_remote_modify(nullptr, "name", nullptr, 0);
+    flatpak_system_remote_remove(nullptr, "name", false);
+    flatpak_system_remote_update(nullptr, "name");
+    flatpak_system_remote_destroy(nullptr);
+}
+
 // ── /proc start-time identity check (S1) ────────────────────────────────────
 // read_start_time() is file-static, so exercise the property it relies on: field 22 of
 // /proc/<pid>/stat is stable for a live process and present for our own pid.

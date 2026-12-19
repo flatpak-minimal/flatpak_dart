@@ -222,13 +222,22 @@ void flatpak_worker_destroy(void* handle) {
 }
 
 void flatpak_worker_cancel_current(void* handle) {
+    if (!handle) {
+        return;
+    }
     static_cast<TransactionWorker*>(handle)->cancel_current();
 }
 
 // ── C ABI — transaction handle ──────────────────────────────────────────────
 
+// Returns null, with the error already posted to the port, when there is no transaction to run.
+// The other functions here ignore a null handle, so the caller needs no check of its own.
 void* flatpak_tx_create(void* worker_handle, Dart_Port port) {
     auto* worker = static_cast<TransactionWorker*>(worker_handle);
+    if (!worker) {
+        post_error(port, "could not open the installation");
+        return nullptr;
+    }
 
     g_autoptr(GError) err = nullptr;
     auto* tx = flatpak_transaction_new_for_installation(worker->installation(), nullptr, &err);
@@ -248,6 +257,9 @@ void* flatpak_tx_create(void* worker_handle, Dart_Port port) {
 
 void flatpak_tx_destroy(void* handle) {
     auto* h = static_cast<TxHandle*>(handle);
+    if (!h) {
+        return;
+    }
     if (h->tx) {
         g_object_unref(h->tx);
     }
@@ -259,7 +271,7 @@ void flatpak_tx_destroy(void* handle) {
 
 void flatpak_tx_add_install(void* handle, const char* remote, const char* ref) {
     auto* h = static_cast<TxHandle*>(handle);
-    if (!h->tx) {
+    if (!h || !h->tx) {
         return;
     }
     g_autoptr(GError) err = nullptr;
@@ -270,7 +282,7 @@ void flatpak_tx_add_install(void* handle, const char* remote, const char* ref) {
 
 void flatpak_tx_add_update(void* handle, const char* ref) {
     auto* h = static_cast<TxHandle*>(handle);
-    if (!h->tx) {
+    if (!h || !h->tx) {
         return;
     }
     g_autoptr(GError) err = nullptr;
@@ -281,7 +293,7 @@ void flatpak_tx_add_update(void* handle, const char* ref) {
 
 void flatpak_tx_add_uninstall(void* handle, const char* ref) {
     auto* h = static_cast<TxHandle*>(handle);
-    if (!h->tx) {
+    if (!h || !h->tx) {
         return;
     }
     g_autoptr(GError) err = nullptr;
@@ -292,7 +304,7 @@ void flatpak_tx_add_uninstall(void* handle, const char* ref) {
 
 void flatpak_tx_add_install_bundle(void* handle, const char* bundle_path) {
     auto* h = static_cast<TxHandle*>(handle);
-    if (!h->tx) {
+    if (!h || !h->tx) {
         return;
     }
     g_autoptr(GError) err = nullptr;
@@ -304,6 +316,9 @@ void flatpak_tx_add_install_bundle(void* handle, const char* bundle_path) {
 
 void flatpak_tx_submit(void* handle) {
     auto* h = static_cast<TxHandle*>(handle);
+    if (!h) {
+        return;
+    }
     if (!h->tx) {
         post_error(h->port, "No transaction created");
         return;
