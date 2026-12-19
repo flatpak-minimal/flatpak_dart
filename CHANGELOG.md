@@ -1,4 +1,4 @@
-## Unreleased
+## 0.5.0
 
 - `transaction(continueOnError: true)` does the remaining operations when one
   fails, also when an app or its runtime cannot be found. `result` still
