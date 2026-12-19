@@ -5,6 +5,9 @@
   throws, and the new `FlatpakTransactionException.failures` lists each ref
   that failed and why. Without it a transaction stops at the first failure, as
   before.
+- A transaction does nothing if one of its operations cannot be added, for
+  example because the app is already installed. `result` failed in that case,
+  but the other operations still ran.
 
 ## 0.4.1
 

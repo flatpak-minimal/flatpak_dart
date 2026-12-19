@@ -310,6 +310,20 @@ void main() {
       expect(installed(runtime('Other')), isTrue);
     });
 
+    test('does nothing by default when one cannot be added', () async {
+      expect(await install([runtime('Other')]), isNull);
+      for (final refs in [
+        [runtime('Good'), runtime('Other')],
+        [runtime('Other'), runtime('Good')],
+      ]) {
+        final e = await install(refs, continueOnError: false);
+        expect(e!.message, contains('already installed'));
+        // The next transaction waits for whatever is left of the last one.
+        await install([runtime('Missing')]);
+        expect(installed(runtime('Good')), isFalse);
+      }
+    });
+
     test('stops at the first one by default', () async {
       final e = await install([
         runtime('Broken'),
