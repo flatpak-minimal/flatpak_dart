@@ -13,6 +13,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../exceptions.dart';
+
 // ── Bridge initialization ───────────────────────────────────────────────────
 
 @Native<Void Function(Pointer<Void>)>(symbol: 'flatpak_bridge_init')
@@ -402,7 +404,15 @@ abstract final class FlatpakBindings {
     _ensureInitialized();
     final inst = installation.toNativeUtf8();
     try {
-      return _readerCreate(inst);
+      final handle = _readerCreate(inst);
+      // Every reader call dereferences the handle, so a null one must not get
+      // past here: it would crash the process.
+      if (handle == nullptr) {
+        throw FlatpakServiceUnavailableException(
+          'could not open the "$installation" installation',
+        );
+      }
+      return handle;
     } finally {
       calloc.free(inst);
     }

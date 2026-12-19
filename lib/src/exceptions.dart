@@ -11,7 +11,7 @@ final class FlatpakPermissionException extends FlatpakException {
   const FlatpakPermissionException(super.message);
 }
 
-/// The libflatpak system installation is unavailable or the polkit agent
+/// A flatpak installation could not be opened or read, or the polkit agent
 /// rejected the authorization request.
 final class FlatpakServiceUnavailableException extends FlatpakException {
   const FlatpakServiceUnavailableException(super.message);

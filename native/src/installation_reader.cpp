@@ -46,8 +46,9 @@ static void post_error(Dart_Port port, const char* msg) {
     flatpak_nc::post_framed_error(port, 0x02, msg);
 }
 
-// 0x03 — lifecycle operation failure (launch or stop), as distinct from the 0x02 "nothing
-// matched" condition that maps to FlatpakNotFoundException on the Dart side.
+// 0x03 — the operation failed (a launch, a stop, or an app lookup that could not read the
+// installation), as distinct from the 0x02 "nothing matched" condition that maps to
+// FlatpakNotFoundException on the Dart side.
 static void post_op_error(Dart_Port port, const char* msg) {
     flatpak_nc::post_framed_error(port, 0x03, msg);
 }
@@ -317,6 +318,28 @@ void InstallationReader::list_remote_apps(Dart_Port port, const char* name, cons
     post_sentinel(port);
 }
 
+// Whether a failed lookup of an installed app means that the app is not there, rather than that
+// the installation could not be read. The error of the lookup does not settle it: libflatpak
+// reports NOT_INSTALLED when it cannot read the app directory, and G_IO_ERROR_NOT_FOUND for an
+// installation that has no repository yet. Listing the installed refs tells the first apart.
+// Sets *out_err when the installation could not be read.
+static bool lookup_failed_as_missing(FlatpakInstallation* installation, const GError* err,
+                                     std::string* out_err) {
+    if (err && !g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_NOT_INSTALLED) &&
+        !g_error_matches(err, G_IO_ERROR, G_IO_ERROR_NOT_FOUND)) {
+        *out_err = safe_str(err->message);
+        return false;
+    }
+    g_autoptr(GError) lerr = nullptr;
+    g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_by_kind(
+        installation, FLATPAK_REF_KIND_APP, nullptr, &lerr);
+    if (!refs) {
+        *out_err = lerr ? safe_str(lerr->message) : "failed to list installed refs";
+        return false;
+    }
+    return true;
+}
+
 void InstallationReader::get_app_info(Dart_Port port, const char* app_id, const char* arch,
                                       const char* branch) {
     g_autoptr(GError) err = nullptr;
@@ -326,7 +349,12 @@ void InstallationReader::get_app_info(Dart_Port port, const char* app_id, const 
         // Guarded, unlike the sibling readers above that call libflatpak directly: this one
         // resolves through a local helper, so a future branch added there that forgets to set
         // the error would turn a missing app into a null dereference.
-        post_error(port, err ? err->message : "app not installed");
+        std::string read_err;
+        if (lookup_failed_as_missing(installation_, err, &read_err)) {
+            post_error(port, err ? err->message : "app not installed");
+        } else {
+            post_op_error(port, read_err.c_str());
+        }
         return;
     }
 

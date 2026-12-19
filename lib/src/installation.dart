@@ -181,11 +181,19 @@ class FlatpakInstallation {
     return controller.stream;
   }
 
+  /// Details of the installed application [appId].
+  ///
+  /// Throws [FlatpakNotFoundException] if it is not installed, and
+  /// [FlatpakServiceUnavailableException] if the installation could not be
+  /// read, so that whether it is installed is not known.
   Future<FlatpakApplication> getAppInfo(
     String appId, {
     String arch = '',
     String branch = '',
   }) async {
+    // Before the port: if this throws, an open port would keep the isolate
+    // alive.
+    final handle = _handle;
     final port = ReceivePort('flatpak.appInfo');
     final completer = Completer<FlatpakApplication>();
 
@@ -202,13 +210,19 @@ class FlatpakInstallation {
             completer.completeError(FlatpakNotFoundException(err));
           }
           port.close();
+        case 0x03:
+          final err = GlazeCodec.decodeError(msg, 1);
+          if (!completer.isCompleted) {
+            completer.completeError(FlatpakServiceUnavailableException(err));
+          }
+          port.close();
         case 0xFF:
           port.close();
       }
     });
 
     FlatpakBindings.readerGetAppInfo(
-      _handle,
+      handle,
       port.sendPort.nativePort,
       appId,
       arch,
@@ -362,7 +376,13 @@ class FlatpakInstallation {
         // The child reports a missing app only by its exit status, with the
         // message in the log. Resolve the ref so that the caller still gets
         // FlatpakNotFoundException for it, as from the in-process launch.
-        await getAppInfo(appId, arch: arch, branch: branch);
+        // When the installation cannot be read that is not known, and the
+        // launch failure stands.
+        try {
+          await getAppInfo(appId, arch: arch, branch: branch);
+        } on FlatpakServiceUnavailableException {
+          // Fall through to the launch failure.
+        }
         rethrow;
       }
     }
@@ -680,6 +700,12 @@ class FlatpakInstallation {
   }
 
   void close() {
-    FlatpakBindings.readerDestroy(_handle);
+    final Pointer<Void> handle;
+    try {
+      handle = _handle;
+    } on FlatpakServiceUnavailableException {
+      return; // It could not be opened, so there is nothing to release.
+    }
+    FlatpakBindings.readerDestroy(handle);
   }
 }

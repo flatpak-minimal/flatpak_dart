@@ -904,6 +904,90 @@ void main() {
     });
   });
 
+  group('An installation that cannot be read', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('flatpak_dart_'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    HostFlatpak failing() => HostFlatpak.child(
+      installation: 'user',
+      start: (exe, args) async =>
+          _FakeProcess(pid: 4242, exitCode: Future.value(1)),
+      run: (exe, args) async => ProcessResult(0, 0, '', ''),
+      launchSettle: const Duration(milliseconds: 20),
+      launchPollInterval: const Duration(milliseconds: 2),
+      parentOf: (pid) => 1,
+    );
+
+    void makeRepo() {
+      for (final sub in ['objects', 'tmp', 'refs/heads', 'refs/remotes']) {
+        Directory('${dir.path}/repo/$sub').createSync(recursive: true);
+      }
+      File(
+        '${dir.path}/repo/config',
+      ).writeAsStringSync('[core]\nrepo_version=1\nmode=bare-user-only\n');
+    }
+
+    // A file where the directory of installed apps should be. Permissions
+    // would not do: CI runs some of these tests as root.
+    void breakAppDir() {
+      makeRepo();
+      File('${dir.path}/app').writeAsStringSync('');
+    }
+
+    void corruptRepo() {
+      Directory('${dir.path}/repo').createSync();
+      File('${dir.path}/repo/config').writeAsStringSync('garbage\n');
+    }
+
+    test('unless it can: a missing app is not found', () async {
+      makeRepo();
+      await expectLater(
+        FlatpakInstallation(dir.path).getAppInfo('org.a.A'),
+        throwsA(isA<FlatpakNotFoundException>()),
+      );
+    });
+
+    test('unless it only has no repository yet', () async {
+      try {
+        await FlatpakInstallation(dir.path).getAppInfo('org.a.A');
+        fail('org.a.A is not installed');
+      } on FlatpakServiceUnavailableException catch (e) {
+        // flatpak 1.14 does not open an installation at a path without one.
+        expect(e.message, contains('could not open'));
+        markTestSkipped('this flatpak needs a repository: ${e.message}');
+      } on FlatpakNotFoundException {
+        // As for a new user, who has no repository before the first install.
+      }
+    });
+
+    test('can still be closed when it cannot be opened', () {
+      corruptRepo();
+      expect(FlatpakInstallation(dir.path).close, returnsNormally);
+    });
+
+    for (final (name, damage) in [
+      ('app directory', breakAppDir),
+      ('repository', corruptRepo),
+    ]) {
+      test('broken $name: getAppInfo does not say not installed', () async {
+        damage();
+        await expectLater(
+          FlatpakInstallation(dir.path).getAppInfo('org.a.A'),
+          throwsA(isA<FlatpakServiceUnavailableException>()),
+        );
+      });
+
+      test('broken $name: launch keeps the launch error', () async {
+        damage();
+        await expectLater(
+          FlatpakInstallation(dir.path, launcher: failing()).launch('org.a.A'),
+          throwsA(isA<FlatpakLaunchException>()),
+        );
+      });
+    }
+  });
+
   group('FlatpakInstallation launcher', () {
     const ps =
         'org.gnome.Chess\t222\taarch64\tstable\taaaaaaaaaaaa\torg.freedesktop.Platform\tstable\t6000\t6002\n';
