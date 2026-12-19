@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Fix upgrades building the previous version's native code. The build hook
+  kept compiling the sources of the version a project was first built with,
+  until `flutter clean` or the `.dart_tool` directory was removed.
 - `appStream.refresh()` no longer closes catalogs that are in use, so lookups
   can run while a catalog downloads. `appStream.close()` waits for the lookups
   that are running.
