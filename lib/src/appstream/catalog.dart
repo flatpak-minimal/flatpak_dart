@@ -79,13 +79,7 @@ class FlatpakAppStream {
 
   /// Open catalog databases, keyed by cache key. Opening SQLite per lookup
   /// dominates the cost of resolving metadata for a list of apps.
-  ///
-  /// Holds the in-flight open rather than the resolved handle so that
-  /// concurrent lookups for the same catalog join one build instead of racing
-  /// each other into the same database file — a caller resolving metadata for
-  /// a grid of apps with `Future.wait` would otherwise have one task delete
-  /// the file another is still parsing into.
-  final _openDatabases = <String, Future<CatalogDatabase>>{};
+  final _openCatalogs = <String, _OpenCatalog>{};
 
   static bool _initialized = false;
 
@@ -189,11 +183,11 @@ class FlatpakAppStream {
 
   /// Refresh [remote]'s AppStream catalog (native `update_appstream_sync`).
   /// Empty [arch] refreshes the default architecture.
+  ///
+  /// Lookups can run meanwhile. They read the previous catalog until the new
+  /// one is on disk; the first lookup after that parses it.
   Future<void> refresh(String remote, {String arch = ''}) async {
     await _installation.refreshAppstream(remote, arch: arch);
-    // The catalog on disk just changed; drop cached handles so the next
-    // lookup re-parses instead of querying the superseded database.
-    await close();
   }
 
   // ── Component metadata (delegated to appstream_dart) ─────────────────────
@@ -211,9 +205,12 @@ class FlatpakAppStream {
     String language = '',
   }) async {
     for (final r in await _remoteNames(remote)) {
-      final db = await _openCatalog(r, arch: arch, language: language);
-      if (db == null) continue;
-      final detail = await db.getComponentDetail(appId);
+      final detail = await _withCatalog(
+        r,
+        arch: arch,
+        language: language,
+        (db) => db.getComponentDetail(appId),
+      );
       if (detail != null) return detail;
     }
     return null;
@@ -232,15 +229,15 @@ class FlatpakAppStream {
 
     for (final r in await _remoteNames(remote)) {
       if (pending.isEmpty) break;
-      final db = await _openCatalog(r, arch: arch, language: language);
-      if (db == null) continue;
-      for (final appId in pending.toList()) {
-        final detail = await db.getComponentDetail(appId);
-        if (detail != null) {
-          out[appId] = detail;
-          pending.remove(appId);
+      await _withCatalog(r, arch: arch, language: language, (db) async {
+        for (final appId in pending.toList()) {
+          final detail = await db.getComponentDetail(appId);
+          if (detail != null) {
+            out[appId] = detail;
+            pending.remove(appId);
+          }
         }
-      }
+      });
     }
     return out;
   }
@@ -251,19 +248,41 @@ class FlatpakAppStream {
     return [for (final r in remotes) r.name];
   }
 
-  /// Opens (parsing/caching as needed) the SQLite catalog for [remote].
-  /// Returns `null` when [remote] has no downloaded catalog.
+  /// Runs [action] on the SQLite catalog for [remote], parsing it first when
+  /// needed. Returns `null` when [remote] has no downloaded catalog.
   ///
-  /// Deliberately not `async`: everything up to and including the memo write
-  /// runs in one synchronous turn, so a second caller for the same key cannot
-  /// interleave between the cache miss and the entry being installed.
-  Future<CatalogDatabase?> _openCatalog(
+  /// The database stays open until [action] is done, even if the catalog is
+  /// replaced or [close] is called meanwhile.
+  Future<T?> _withCatalog<T>(
+    String remote,
+    Future<T?> Function(CatalogDatabase db) action, {
+    String arch = '',
+    String language = '',
+  }) async {
+    // No await before acquire(): the catalog must not be retired in between.
+    final catalog = _openCatalog(remote, arch: arch, language: language);
+    if (catalog == null) return null;
+    catalog.acquire();
+    try {
+      return await action(await catalog.database);
+    } finally {
+      catalog.release();
+    }
+  }
+
+  /// The open catalog for [remote], or a new one when none is open or the file
+  /// on disk is no longer the one it was built from.
+  ///
+  /// Deliberately synchronous: a second caller for the same key cannot
+  /// interleave between the cache miss and the entry being installed, so
+  /// concurrent lookups join one build.
+  _OpenCatalog? _openCatalog(
     String remote, {
     String arch = '',
     String language = '',
   }) {
     final xmlOrGz = catalogPath(remote, arch: arch);
-    if (xmlOrGz == null) return Future.value(null);
+    if (xmlOrGz == null) return null;
 
     final key = catalogCacheKey(
       installationName: _installation.name,
@@ -271,28 +290,37 @@ class FlatpakAppStream {
       arch: arch,
       language: language,
     );
-    final dbPath = _dbPathFor(key);
+    final source = catalogSourceStamp(xmlOrGz);
 
-    final cached = _openDatabases[key];
-    if (cached != null && !catalogNeedsRebuild(dbPath, xmlOrGz)) return cached;
+    final cached = _openCatalogs[key];
+    if (cached != null &&
+        !cached.retired &&
+        source != null &&
+        cached.source == source) {
+      return cached;
+    }
 
-    final opening = _buildAndOpen(
-      remote: remote,
-      key: key,
-      dbPath: dbPath,
-      xmlOrGz: xmlOrGz,
-      language: language,
-      superseded: cached,
+    final opening = _OpenCatalog(
+      source,
+      _buildAndOpen(
+        remote: remote,
+        key: key,
+        dbPath: _dbPathFor(key),
+        xmlOrGz: xmlOrGz,
+        source: source,
+        language: language,
+        superseded: cached,
+      ),
     );
-    _openDatabases[key] = opening;
+    _openCatalogs[key] = opening;
     // A failed build must not stay memoised, or every later lookup replays the
     // same error. Guarded by identity so a newer entry is never evicted.
     unawaited(
-      opening.then<void>(
+      opening.database.then<void>(
         (_) {},
         onError: (Object _, StackTrace _) {
-          if (identical(_openDatabases[key], opening)) {
-            _openDatabases.remove(key);
+          if (identical(_openCatalogs[key], opening)) {
+            _openCatalogs.remove(key);
           }
         },
       ),
@@ -305,17 +333,12 @@ class FlatpakAppStream {
     required String key,
     required String dbPath,
     required String xmlOrGz,
+    required String? source,
     required String language,
-    required Future<CatalogDatabase>? superseded,
+    required _OpenCatalog? superseded,
   }) async {
-    if (superseded != null) {
-      try {
-        await (await superseded).close();
-      } catch (_) {
-        // The handle we are replacing failed to open or close; either way it
-        // must not block the rebuild.
-      }
-    }
+    // Both use the same database file, so the old one has to be closed first.
+    await superseded?.retire();
 
     _ensureInitialized();
 
@@ -347,27 +370,24 @@ class FlatpakAppStream {
           if (tmp.existsSync()) tmp.deleteSync();
         }
       }
-      stampCatalogSource(dbPath, xmlOrGz);
+      stampCatalogSource(dbPath, xmlOrGz, source: source);
     }
 
     return CatalogDatabase.open(dbPath);
   }
 
-  /// Closes every cached catalog database. Safe to call repeatedly.
-  ///
-  /// Does not wait for in-flight lookups: a [componentDetail] call that is
-  /// already holding a handle will see it closed underneath it, so close (and
-  /// [refresh], which closes) only when no lookup is outstanding.
+  /// Closes every cached catalog database, each once the lookups using it are
+  /// done. Safe to call repeatedly; a later lookup opens the catalog again.
   Future<void> close() async {
-    final open = _openDatabases.values.toList();
-    _openDatabases.clear();
-    for (final pending in open) {
-      try {
-        await (await pending).close();
-      } catch (_) {
-        // An open that never completed has nothing to close.
-      }
-    }
+    await Future.wait([
+      for (final MapEntry(:key, value: catalog)
+          in _openCatalogs.entries.toList())
+        // Stays listed until closed, so that a lookup starting meanwhile waits
+        // before it opens the same file.
+        catalog.retire().then((_) {
+          if (identical(_openCatalogs[key], catalog)) _openCatalogs.remove(key);
+        }),
+    ]);
   }
 
   // ── Cache directory ──────────────────────────────────────────────────────
@@ -480,5 +500,41 @@ class FlatpakAppStream {
       if (icon != null) out[id] = icon;
     }
     return out;
+  }
+}
+
+/// A catalog database and the number of lookups using it.
+class _OpenCatalog {
+  _OpenCatalog(this.source, this.database);
+
+  /// The [catalogSourceStamp] of the file [database] was built from.
+  final String? source;
+
+  final Future<CatalogDatabase> database;
+
+  int _users = 0;
+  final _idle = Completer<void>();
+  Future<void>? _retirement;
+
+  bool get retired => _retirement != null;
+
+  void acquire() => _users++;
+
+  void release() {
+    _users--;
+    if (_users == 0 && retired) _idle.complete();
+  }
+
+  /// Closes [database] once no lookup uses it. Never throws. A retired catalog
+  /// must not be acquired again.
+  Future<void> retire() => _retirement ??= _close();
+
+  Future<void> _close() async {
+    if (_users > 0) await _idle.future;
+    try {
+      await (await database).close();
+    } catch (_) {
+      // It failed to open or close; either way nothing is left to wait for.
+    }
   }
 }

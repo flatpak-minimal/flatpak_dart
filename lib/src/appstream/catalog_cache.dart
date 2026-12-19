@@ -72,15 +72,28 @@ File catalogStampFile(String dbPath) => File('$dbPath.source');
 /// — and the catalog would read as current forever, however often it was
 /// refreshed. The resolved path carries the OSTree commit, which changes
 /// exactly when the deploy does.
-void stampCatalogSource(String dbPath, String sourcePath) {
+///
+/// Pass the [source] read before the parse began: a catalog replaced while it
+/// was being parsed must not be recorded as the one the database holds.
+void stampCatalogSource(String dbPath, String sourcePath, {String? source}) {
   try {
-    final source = File(sourcePath);
-    final stamp =
-        '${source.lastModifiedSync().toUtc().toIso8601String()}\n'
-        '${_sourceIdentity(source)}\n';
+    final stamp = source ?? catalogSourceStamp(sourcePath);
+    if (stamp == null) return;
     catalogStampFile(dbPath).writeAsStringSync(stamp, flush: true);
   } catch (_) {
     // A missing stamp only costs a rebuild.
+  }
+}
+
+/// What [stampCatalogSource] records for the file at [sourcePath], or null
+/// when it cannot be read.
+String? catalogSourceStamp(String sourcePath) {
+  try {
+    final source = File(sourcePath);
+    return '${source.lastModifiedSync().toUtc().toIso8601String()}\n'
+        '${_sourceIdentity(source)}\n';
+  } catch (_) {
+    return null;
   }
 }
 

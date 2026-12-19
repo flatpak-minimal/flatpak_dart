@@ -1,3 +1,13 @@
+## Unreleased
+
+- `appStream.refresh()` no longer closes catalogs that are in use, so lookups
+  can run while a catalog downloads. `appStream.close()` waits for the lookups
+  that are running.
+- Several lookups started before a catalog was first read no longer fail with
+  "Can't re-open a database after closing it".
+- A catalog replaced while it is being read is read again, instead of the old
+  content counting as current.
+
 ## 0.5.1
 
 - Permission decisions are stored where xdg-desktop-portal reads them. Those
