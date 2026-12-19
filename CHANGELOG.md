@@ -1,4 +1,4 @@
-## Unreleased
+## 0.4.1
 
 - `getAppInfo()`, `info()` and `checkRunnable()` throw
   `FlatpakServiceUnavailableException` when the installation cannot be read.
@@ -9,7 +9,6 @@
   used to crash the process. Installs, updates and uninstalls on it fail with
   `FlatpakTransactionException`, and remote changes with
   `FlatpakRemoteException`, instead of crashing too.
-
 - `FlatpakClient.at()` changes the installation at its path. Adding, changing
   or removing a remote used to change the user installation instead, and
   installs, updates and uninstalls were sent to flatpak's system helper, which
