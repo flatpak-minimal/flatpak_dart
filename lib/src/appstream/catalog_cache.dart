@@ -53,6 +53,14 @@ int fnv1a64(String value) {
 String slugForCache(String value) =>
     value.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
 
+/// Version of what the parser writes. Raise it when a new appstream_dart stores
+/// something else for the same catalog, so that databases written by the
+/// previous one are rebuilt instead of being used until the catalog changes.
+///
+/// 2: appstream_dart 0.4.4, which fixed the IDs of renamed apps, developer
+/// names and screenshot languages. Stamps without a number are older.
+const catalogFormat = 2;
+
 /// Sidecar recording which source a database at [dbPath] was built from.
 File catalogStampFile(String dbPath) => File('$dbPath.source');
 
@@ -91,7 +99,8 @@ String? catalogSourceStamp(String sourcePath) {
   try {
     final source = File(sourcePath);
     return '${source.lastModifiedSync().toUtc().toIso8601String()}\n'
-        '${_sourceIdentity(source)}\n';
+        '${_sourceIdentity(source)}\n'
+        '$catalogFormat\n';
   } catch (_) {
     return null;
   }
@@ -112,16 +121,16 @@ String _sourceIdentity(File source) {
 /// Whether the database at [dbPath] has to be rebuilt from [sourcePath].
 ///
 /// True whenever the answer is not a confident "no": no database, no stamp, a
-/// truncated stamp, a source that has changed mtime or identity, or any error
-/// reading either. Rebuilding needlessly costs time; skipping a needed rebuild
-/// serves stale data.
+/// truncated stamp, another [catalogFormat], a source that has changed mtime or
+/// identity, or any error reading either. Rebuilding needlessly costs time;
+/// skipping a needed rebuild serves stale data.
 bool catalogNeedsRebuild(String dbPath, String sourcePath) {
   if (!File(dbPath).existsSync()) return true;
   try {
     final stamp = catalogStampFile(dbPath);
     if (!stamp.existsSync()) return true;
     final lines = const LineSplitter().convert(stamp.readAsStringSync());
-    if (lines.length < 2) return true;
+    if (lines.length < 3 || lines[2] != '$catalogFormat') return true;
     final source = File(sourcePath);
     return lines[0] != source.lastModifiedSync().toUtc().toIso8601String() ||
         lines[1] != _sourceIdentity(source);

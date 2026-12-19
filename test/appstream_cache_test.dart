@@ -190,6 +190,24 @@ void main() {
       expect(catalogNeedsRebuild(dbPath, sourcePath), isTrue);
     });
 
+    // What 0.5.1 and earlier wrote: the same source, but another parser.
+    test('a stamp without the format number means rebuild', () {
+      buildDb();
+      final lines = catalogStampFile(dbPath).readAsLinesSync();
+      expect(lines, hasLength(3));
+      catalogStampFile(dbPath).writeAsStringSync('${lines[0]}\n${lines[1]}\n');
+      expect(catalogNeedsRebuild(dbPath, sourcePath), isTrue);
+    });
+
+    test('a stamp with another format number means rebuild', () {
+      buildDb();
+      final lines = catalogStampFile(dbPath).readAsLinesSync();
+      catalogStampFile(
+        dbPath,
+      ).writeAsStringSync('${lines[0]}\n${lines[1]}\n${catalogFormat + 1}\n');
+      expect(catalogNeedsRebuild(dbPath, sourcePath), isTrue);
+    });
+
     test('an empty stamp means rebuild', () {
       buildDb();
       catalogStampFile(dbPath).writeAsStringSync('');
