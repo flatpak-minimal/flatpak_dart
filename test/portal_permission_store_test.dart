@@ -52,8 +52,9 @@ void main() {
   group('permissionTarget', () {
     test('maps well-known permissions', () {
       expect(permissionTarget('location', 'a').table, PermissionTable.location);
-      expect(permissionTarget('notifications', 'a').id, 'notifications');
-      expect(permissionTarget('background', 'org.x').id, 'org.x');
+      expect(permissionTarget('notifications', 'a').id, 'notification');
+      expect(permissionTarget('background', 'org.x').id, 'background');
+      expect(permissionTarget('usb', 'a'), (table: 'usb', id: 'usb'));
       final cam = permissionTarget('camera', 'a');
       expect(cam.table, PermissionTable.devices);
       expect(cam.id, 'camera');
@@ -199,12 +200,39 @@ void main() {
       ];
       final r = await portal.check('org.x', ['camera', 'location']);
       expect(r['camera'], PermissionStatus.granted);
-      expect(r['location'], PermissionStatus.granted);
+      // The location portal does not read a plain yes.
+      expect(r['location'], PermissionStatus.notSet);
       // camera → devices/camera, location → location/location
       expect(
         fake.calls.map((c) => (c.values[0] as DBusString).value).toList(),
         ['devices', 'location'],
       );
+    });
+
+    test('location uses the accuracy that its portal reads', () async {
+      for (final (stored, status) in [
+        (['EXACT', '1700000000'], PermissionStatus.granted),
+        (['CITY', '0'], PermissionStatus.granted),
+        (['NONE', '0'], PermissionStatus.denied),
+        (['no'], PermissionStatus.notSet),
+        (<String>[], PermissionStatus.notSet),
+      ]) {
+        fake.replies['GetPermission'] = [_as(stored)];
+        expect(
+          await portal.get('location', 'location', 'org.x'),
+          status,
+          reason: '$stored',
+        );
+      }
+
+      for (final (status, stored) in [
+        (PermissionStatus.granted, ['EXACT', '0']),
+        (PermissionStatus.denied, ['NONE', '0']),
+        (PermissionStatus.notSet, <String>[]),
+      ]) {
+        await portal.setStatus('location', 'location', 'org.x', status);
+        expect(fake.calls.last.values[4].toNative(), stored);
+      }
     });
 
     test('setResource writes the whole app→permissions map', () async {
@@ -306,14 +334,20 @@ void main() {
       ];
       await portal.removeAllForApp('org.x');
       final deletes = fake.calls.where((c) => c.member == 'DeletePermission');
-      // notifications, location, background, + 2 devices = 5
-      expect(deletes.length, 5);
-      expect(deletes.map((c) => (c.values[0] as DBusString).value).toSet(), {
-        'notifications',
-        'location',
-        'background',
-        'devices',
-      });
+      expect(
+        deletes.map((c) => c.values.take(2).map((v) => v.toNative()).join('/')),
+        unorderedEquals([
+          'notifications/notification',
+          'location/location',
+          'background/background',
+          'usb/usb',
+          'devices/camera',
+          'devices/microphone',
+          // Left by 0.5.0 and earlier.
+          'notifications/notifications',
+          'background/org.x',
+        ]),
+      );
     });
   });
 }

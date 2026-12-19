@@ -45,20 +45,49 @@ abstract final class PermissionTable {
   static const location = 'location';
   static const notifications = 'notifications';
   static const background = 'background';
+  static const usb = 'usb';
 }
 
 /// Resolves the (table, id) a launch [permission] of [app] is stored under.
-/// Mirrors the reference plugin's permission→table mapping.
+///
+/// These are the places where xdg-desktop-portal looks, so that it honors the
+/// decision. No portal reads `microphone` and `speakers` since 1.20; they are
+/// kept for the caller's own use.
 ({String table, String id}) permissionTarget(String permission, String app) =>
     switch (permission) {
       'location' => (table: PermissionTable.location, id: 'location'),
       'notifications' => (
         table: PermissionTable.notifications,
-        id: 'notifications',
+        id: 'notification',
       ),
-      'background' => (table: PermissionTable.background, id: app),
+      'background' => (table: PermissionTable.background, id: 'background'),
+      'usb' => (table: PermissionTable.usb, id: 'usb'),
       _ => (table: PermissionTable.devices, id: permission),
     };
+
+/// Reads the permission list of an entry in [table].
+///
+/// The location portal stores an accuracy and the time of the last use instead
+/// of yes or no, and an accuracy of `NONE` is a denial. It ignores anything
+/// else, so a lone `yes` or `no` counts as not set here too.
+PermissionStatus _decode(String table, List<String> permissions) {
+  if (table != PermissionTable.location) {
+    return PermissionStatus.fromPermissions(permissions);
+  }
+  if (permissions.length < 2) return PermissionStatus.notSet;
+  return permissions.first == 'NONE'
+      ? PermissionStatus.denied
+      : PermissionStatus.granted;
+}
+
+List<String> _encode(String table, PermissionStatus status) {
+  if (table == PermissionTable.location) {
+    if (status == PermissionStatus.granted) return const ['EXACT', '0'];
+    if (status == PermissionStatus.denied) return const ['NONE', '0'];
+  }
+  final value = status.value;
+  return value == null ? const [] : [value];
+}
 
 /// Injectable method caller — production wraps [DBusRemoteObject.callMethod];
 /// tests supply a fake. Returns the reply's out-arguments.
@@ -119,14 +148,15 @@ class PermissionStorePortal {
         DBusString(id),
         DBusString(app),
       ], DBusSignature('as'));
-      return PermissionStatus.fromPermissions(_strings(out.first));
+      return _decode(table, _strings(out.first));
     } on DBusMethodResponseException catch (e) {
       if (_isNotFound(e)) return PermissionStatus.notSet;
       rethrow;
     }
   }
 
-  /// SetPermission(table, create, id, app, permissions).
+  /// SetPermission(table, create, id, app, permissions). Writes the list as it
+  /// is; [setStatus] writes a decision the way the portal of [table] reads it.
   Future<void> set(
     String table,
     String id,
@@ -148,10 +178,7 @@ class PermissionStorePortal {
     String app,
     PermissionStatus status, {
     bool create = true,
-  }) {
-    final v = status.value;
-    return set(table, id, app, v == null ? const [] : [v], create: create);
-  }
+  }) => set(table, id, app, _encode(table, status), create: create);
 
   /// DeletePermission(table, id, app). No-op if the entry does not exist.
   Future<void> delete(String table, String id, String app) async {
@@ -269,7 +296,8 @@ class PermissionStorePortal {
 
     return {
       for (final e in targets.entries)
-        e.key: PermissionStatus.fromPermissions(
+        e.key: _decode(
+          e.value.table,
           byResource['${e.value.table}\u0000${e.value.id}']?[app] ?? const [],
         ),
     };
@@ -279,8 +307,12 @@ class PermissionStorePortal {
   /// uninstall so a reinstalled app starts from a clean slate.
   Future<void> removeAllForApp(String app) async {
     final targets = <({String table, String id})>[
-      (table: PermissionTable.notifications, id: 'notifications'),
+      (table: PermissionTable.notifications, id: 'notification'),
       (table: PermissionTable.location, id: 'location'),
+      (table: PermissionTable.background, id: 'background'),
+      (table: PermissionTable.usb, id: 'usb'),
+      // Where 0.5.0 and earlier stored them.
+      (table: PermissionTable.notifications, id: 'notifications'),
       (table: PermissionTable.background, id: app),
       for (final id in await list(PermissionTable.devices))
         (table: PermissionTable.devices, id: id),

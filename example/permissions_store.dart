@@ -1,6 +1,7 @@
 // permissions_store.dart — read/write xdg-desktop-portal permissions.
 // Run as: dart run example/permissions_store.dart [app_id]
-// Requires a running session bus with xdg-desktop-portal.
+// Requires a session bus with xdg-permission-store, which is part of
+// xdg-desktop-portal.
 
 import 'package:flatpak_dart/flatpak_dart.dart';
 
@@ -21,13 +22,13 @@ Future<void> main(List<String> args) async {
   // Grant notifications, then read it back.
   await store.setStatus(
     PermissionTable.notifications,
-    'notifications',
+    'notification',
     appId,
     PermissionStatus.granted,
   );
   final now = await store.get(
     PermissionTable.notifications,
-    'notifications',
+    'notification',
     appId,
   );
   print('\nAfter granting notifications: ${now.name}');
