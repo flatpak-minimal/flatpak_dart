@@ -9,6 +9,10 @@ jobs:
   full-coverage:
     name: Weekly full coverage
     runs-on: ubuntu-24.04
+    # The last step pushes the report to gh-pages, and the repository's default
+    # token is read-only.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - run: |
