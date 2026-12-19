@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:io';
+
 import 'package:flatpak_dart/flatpak_dart.dart';
 import 'package:test/test.dart';
 
@@ -151,6 +153,44 @@ void main() {
     test('FlatpakRemoteException is a FlatpakException', () {
       const e = FlatpakRemoteException('remote error');
       expect(e, isA<FlatpakException>());
+    });
+  });
+
+  group('An installation that cannot be opened', () {
+    late Directory dir;
+    late FlatpakClient client;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('flatpak_dart_');
+      Directory('${dir.path}/repo').createSync();
+      File('${dir.path}/repo/config').writeAsStringSync('garbage\n');
+      client = FlatpakClient.at(dir.path);
+    });
+    tearDown(() async {
+      await client.close();
+      dir.deleteSync(recursive: true);
+    });
+
+    const ref = 'app/org.a.A/x86_64/stable';
+    final operations = <String, FlatpakTransaction Function()>{
+      'install': () => client.install('none', ref),
+      'update': () => client.update(ref: ref),
+      'uninstall': () => client.uninstall(ref),
+      'installBundle': () => client.installBundle('/nonexistent.flatpak'),
+      'transaction': () => client
+          .transaction()
+          .addInstall('none', ref)
+          .addUninstall(ref)
+          .submit(),
+    };
+    operations.forEach((name, run) {
+      test('$name fails instead of crashing', () async {
+        final tx = run();
+        tx.cancel();
+        await expectLater(
+          tx.result,
+          throwsA(isA<FlatpakTransactionException>()),
+        );
+      });
     });
   });
 }

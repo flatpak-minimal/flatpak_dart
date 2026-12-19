@@ -87,6 +87,9 @@ RemoteConfig decode_config(const uint8_t* buf, int64_t len) {
 
 }  // anonymous namespace
 
+// The create functions return null, with the error already posted to the port, when the
+// installation cannot be opened. The other functions ignore a null handle.
+
 // ── Remote bridge handle ────────────────────────────────────────────────────
 
 struct RemoteBridge {
@@ -94,14 +97,22 @@ struct RemoteBridge {
     FlatpakInstallation* installation;
 };
 
-static FlatpakInstallation* open_user_installation() {
+static FlatpakInstallation* open_user_installation(Dart_Port port) {
     g_autoptr(GError) err = nullptr;
-    return flatpak_installation_new_user(nullptr, &err);
+    auto* inst = flatpak_installation_new_user(nullptr, &err);
+    if (!inst) {
+        post_error(port, err ? err->message : "could not open the user installation");
+    }
+    return inst;
 }
 
-static FlatpakInstallation* open_system_installation() {
+static FlatpakInstallation* open_system_installation(Dart_Port port) {
     g_autoptr(GError) err = nullptr;
-    return flatpak_installation_new_system(nullptr, &err);
+    auto* inst = flatpak_installation_new_system(nullptr, &err);
+    if (!inst) {
+        post_error(port, err ? err->message : "could not open the system installation");
+    }
+    return inst;
 }
 
 // ── User remote C ABI ───────────────────────────────────────────────────────
@@ -109,7 +120,7 @@ static FlatpakInstallation* open_system_installation() {
 extern "C" {
 
 void* flatpak_user_remote_create(Dart_Port result_port) {
-    auto* inst = open_user_installation();
+    auto* inst = open_user_installation(result_port);
     if (!inst) {
         return nullptr;
     }
@@ -119,6 +130,9 @@ void* flatpak_user_remote_create(Dart_Port result_port) {
 
 void flatpak_user_remote_destroy(void* handle) {
     auto* b = static_cast<RemoteBridge*>(handle);
+    if (!b) {
+        return;
+    }
     g_object_unref(b->installation);
     delete b;
 }
@@ -126,6 +140,9 @@ void flatpak_user_remote_destroy(void* handle) {
 void flatpak_user_remote_add(void* handle, const char* name, const uint8_t* config_buf,
                              int64_t config_len, bool if_not_exists) {
     auto* b = static_cast<RemoteBridge*>(handle);
+    if (!b) {
+        return;
+    }
     auto cfg = decode_config(config_buf, config_len);
 
     g_autoptr(FlatpakRemote) remote = flatpak_remote_new(name);
@@ -140,6 +157,9 @@ void flatpak_user_remote_add(void* handle, const char* name, const uint8_t* conf
 void flatpak_user_remote_add_from_file(void* handle, const char* name, const char* flatpakrepo_path,
                                        bool if_not_exists) {
     auto* b = static_cast<RemoteBridge*>(handle);
+    if (!b) {
+        return;
+    }
 
     // Read the .flatpakrepo keyfile
     g_autoptr(GError) err = nullptr;
@@ -218,6 +238,9 @@ void flatpak_user_remote_add_from_file(void* handle, const char* name, const cha
 void flatpak_user_remote_modify(void* handle, const char* name, const uint8_t* changes_buf,
                                 int64_t changes_len) {
     auto* b = static_cast<RemoteBridge*>(handle);
+    if (!b) {
+        return;
+    }
     auto cfg = decode_config(changes_buf, changes_len);
 
     g_autoptr(GError) err = nullptr;
@@ -237,6 +260,9 @@ void flatpak_user_remote_modify(void* handle, const char* name, const uint8_t* c
 
 void flatpak_user_remote_remove(void* handle, const char* name, bool force) {
     auto* b = static_cast<RemoteBridge*>(handle);
+    if (!b) {
+        return;
+    }
     g_autoptr(GError) err = nullptr;
 
     if (force) {
@@ -257,6 +283,9 @@ void flatpak_user_remote_remove(void* handle, const char* name, bool force) {
 
 void flatpak_user_remote_update(void* handle, const char* name) {
     auto* b = static_cast<RemoteBridge*>(handle);
+    if (!b) {
+        return;
+    }
     g_autoptr(GError) err = nullptr;
     bool ok = flatpak_installation_update_remote_sync(b->installation, name, nullptr, &err);
     ok ? post_ok(b->port) : post_error(b->port, err->message);
@@ -265,7 +294,7 @@ void flatpak_user_remote_update(void* handle, const char* name) {
 // ── System remote C ABI (same logic, system installation) ───────────────────
 
 void* flatpak_system_remote_create(Dart_Port result_port) {
-    auto* inst = open_system_installation();
+    auto* inst = open_system_installation(result_port);
     if (!inst) {
         return nullptr;
     }
@@ -275,6 +304,9 @@ void* flatpak_system_remote_create(Dart_Port result_port) {
 
 void flatpak_system_remote_destroy(void* handle) {
     auto* b = static_cast<RemoteBridge*>(handle);
+    if (!b) {
+        return;
+    }
     g_object_unref(b->installation);
     delete b;
 }
