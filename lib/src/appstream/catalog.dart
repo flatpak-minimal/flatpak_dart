@@ -446,7 +446,7 @@ class FlatpakAppStream {
       resolveInstalledIconPath(app.installedPath, app.ref.name);
 
   /// Absolute path to the best on-disk icon for installed [appId], or `null`
-  /// when it is not installed or ships no icon.
+  /// when it is not installed, ships no icon, or cannot be read.
   ///
   /// Resolves the one app's deploy directory directly rather than enumerating
   /// the installation to find it. For several apps use [installedIconPaths],
@@ -457,6 +457,8 @@ class FlatpakAppStream {
     try {
       app = await _installation.getAppInfo(appId);
     } on FlatpakNotFoundException {
+      return null;
+    } on FlatpakServiceUnavailableException {
       return null;
     }
     return resolveInstalledIconPath(app.installedPath, appId);

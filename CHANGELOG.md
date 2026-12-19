@@ -1,3 +1,13 @@
+## Unreleased
+
+- `getAppInfo()`, `info()` and `checkRunnable()` throw
+  `FlatpakServiceUnavailableException` when the installation cannot be read.
+  They used to report the app as not installed. After a failed launch,
+  `launch()` now keeps the launch error in that case.
+- An installation that cannot be opened, such as one with a corrupt repository
+  config, now throws `FlatpakServiceUnavailableException` when it is read. It
+  used to crash the process.
+
 ## 0.4.0
 
 - On the host, `launch()` for the user and system installations runs a child

@@ -6,7 +6,7 @@
 // Message discriminator byte at offset 0:
 //   0x01 = success / list-end sentinel
 //   0x02 = error (UTF-8, uint32_t length-prefix)
-//   0x03 = lifecycle operation failure (UTF-8, uint32_t length-prefix) — a
+//   0x03 = operation failure (UTF-8, uint32_t length-prefix) — a
 //          launch_full() failure, an unreadable installation, or a stop() that
 //          matched running instances but could not signal any. Distinct from
 //          0x02, which means nothing matched.
@@ -38,6 +38,8 @@ void flatpak_reader_list_remotes(void* handle, Dart_Port port);
 void flatpak_reader_get_remote_info(void* handle, Dart_Port port, const char* name);
 void flatpak_reader_list_remote_apps(void* handle, Dart_Port port, const char* name,
                                      const char* arch, bool include_runtimes, bool wayland_only);
+// Posts the app as 0x01, or 0x02 if it is not installed, or 0x03 if the installation could not be
+// read.
 void flatpak_reader_get_app_info(void* handle, Dart_Port port, const char* app_id, const char* arch,
                                  const char* branch);
 void flatpak_reader_get_permissions(void* handle, Dart_Port port, const char* app_id);
