@@ -10,6 +10,12 @@
   "Can't re-open a database after closing it".
 - A catalog replaced while it is being read is read again, instead of the old
   content counting as current.
+- Require appstream_dart 0.4.5. Renamed apps such as Zen Browser are found by
+  their current ID, developer names are complete, and screenshots in other
+  languages are left out. `ComponentDetail.contentRatingAttrs` has the content
+  rating of an app.
+- Catalogs stored by earlier versions are read again once, so that these fixes
+  apply without waiting for a new catalog.
 
 ## 0.5.1
 
