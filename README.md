@@ -125,7 +125,7 @@ void main() async {
   // Install with progress
   final tx = client.install('flathub', 'app/org.gnome.Calculator/x86_64/stable');
   await for (final p in tx.progress) {
-    print('${p.progressPercent}% ${p.progressLabel}');
+    print('${p.overallPercent}%  ${p.ref}');
   }
   await tx.result;
 

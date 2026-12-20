@@ -157,10 +157,11 @@ struct glz::meta<TransactionFailure> {
 struct TransactionProgress {
     std::string op;  // "install" | "update" | "uninstall"
     std::string ref;
-    uint32_t progress{};  // 0-100
+    uint32_t progress{};  // 0-100, of this operation
     uint64_t bytesTransferred{};
     uint64_t bytesTotal{};
     std::string status;
+    uint32_t overall{};  // 0-100, of the whole transaction
 };
 
 template <>
@@ -170,7 +171,8 @@ struct glz::meta<TransactionProgress> {
         glz::field("progress", &TransactionProgress::progress),
         glz::field("bytesTransferred", &TransactionProgress::bytesTransferred),
         glz::field("bytesTotal", &TransactionProgress::bytesTotal),
-        glz::field("status", &TransactionProgress::status));
+        glz::field("status", &TransactionProgress::status),
+        glz::field("overall", &TransactionProgress::overall));
 };
 
 // A running sandboxed application instance (FlatpakInstance).

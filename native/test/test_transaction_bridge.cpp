@@ -94,3 +94,60 @@ TEST(TransactionProgress, ZeroBytesTotalPhase) {
     EXPECT_EQ(decoded.bytesTotal, 0u);
     EXPECT_EQ(decoded.bytesTransferred, p.bytesTransferred);
 }
+
+// ── Overall progress ────────────────────────────────────────────────────────
+
+TEST(OverallShare, RunsFromZeroToHundredAcrossOperations) {
+    // A runtime of 75 and an app of 25.
+    const OverallShare runtime{.before = 0, .weight = 75, .total = 100};
+    const OverallShare app{.before = 75, .weight = 25, .total = 100};
+
+    EXPECT_EQ(runtime.percent(0), 0u);
+    EXPECT_EQ(runtime.percent(50), 37u);
+    EXPECT_EQ(runtime.percent(100), 75u);
+    EXPECT_EQ(app.percent(0), 75u);
+    EXPECT_EQ(app.percent(100), 100u);
+}
+
+TEST(OverallShare, StaysWithinHundred) {
+    const OverallShare only{.before = 0, .weight = 10, .total = 10};
+    EXPECT_EQ(only.percent(250), 100u);
+    EXPECT_EQ(OverallShare{}.percent(50), 0u);
+}
+
+TEST(TransactionProgress, OverallRoundtrip) {
+    TransactionProgress orig;
+    orig.progress = 100;
+    orig.status = "Done";
+    orig.overall = 42;
+
+    TransactionProgress decoded;
+    glz::read_binary(glz::write_binary(orig), decoded);
+
+    EXPECT_EQ(decoded.progress, 100u);
+    EXPECT_EQ(decoded.overall, 42u);
+}
+
+// The same bytes are in test/codec_golden_test.dart, for the Dart side.
+TEST(TransactionProgress, GoldenBytes) {
+    TransactionProgress p;
+    p.op = "install";
+    p.ref = "app/a/b/c";
+    p.progress = 75;
+    p.bytesTransferred = 1024;
+    p.bytesTotal = 2048;
+    p.status = "Done";
+    p.overall = 42;
+
+    const std::string expected(
+        "\x07\0\0\0\0\0\0\0install"
+        "\x09\0\0\0\0\0\0\0app/a/b/c"
+        "\x4b\0\0\0"
+        "\0\x04\0\0\0\0\0\0"
+        "\0\x08\0\0\0\0\0\0"
+        "\x04\0\0\0\0\0\0\0Done"
+        "\x2a\0\0\0",
+        68);
+    const auto buf = glz::write_binary(p);
+    EXPECT_EQ(std::string(buf.begin(), buf.end()), expected);
+}

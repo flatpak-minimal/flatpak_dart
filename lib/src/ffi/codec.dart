@@ -214,7 +214,7 @@ abstract final class GlazeCodec {
   }
 
   // ── TransactionProgress field order: op, ref, progress(u32),
-  //    bytesTransferred(u64), bytesTotal(u64), status
+  //    bytesTransferred(u64), bytesTotal(u64), status, overall(u32)
   static TransactionProgressData decodeTransactionProgress(
     Uint8List data,
     int offset,
@@ -227,6 +227,7 @@ abstract final class GlazeCodec {
       bytesTransferred: r.readUint64(),
       bytesTotal: r.readUint64(),
       status: r.readString(),
+      overallPercent: r.readUint32(),
     );
   }
 
@@ -304,6 +305,7 @@ class TransactionProgressData {
   final int bytesTransferred;
   final int bytesTotal;
   final String status;
+  final int overallPercent;
 
   const TransactionProgressData({
     required this.op,
@@ -312,6 +314,7 @@ class TransactionProgressData {
     required this.bytesTransferred,
     required this.bytesTotal,
     required this.status,
+    required this.overallPercent,
   });
 }
 

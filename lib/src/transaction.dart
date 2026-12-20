@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'exceptions.dart';
@@ -49,7 +50,9 @@ class TransactionProgress {
   /// Full ref string, e.g. "app/org.gnome.Calculator/x86_64/stable".
   final String ref;
 
-  /// 0-100. May be 0 while libflatpak fetches the remote summary.
+  /// 0-100 for this operation. May be 0 while libflatpak fetches the remote
+  /// summary. An install that also brings a runtime and extensions has several
+  /// operations, and this starts again at 0 for each. See [overallPercent].
   final int progressPercent;
 
   /// Bytes downloaded so far.
@@ -61,6 +64,12 @@ class TransactionProgress {
   /// Human-readable status string from libflatpak, e.g. "Downloading".
   final String status;
 
+  /// 0-100 for the whole transaction. Never goes down.
+  ///
+  /// Operations count by their download size, so a small extension moves it
+  /// less than a runtime does.
+  final int overallPercent;
+
   const TransactionProgress({
     required this.op,
     required this.ref,
@@ -68,6 +77,7 @@ class TransactionProgress {
     required this.bytesTransferred,
     required this.bytesTotal,
     required this.status,
+    this.overallPercent = 0,
   });
 
   /// True once libflatpak has resolved the download size.
@@ -121,6 +131,7 @@ class TransactionBridge {
     final ctrl = StreamController<TransactionProgress>.broadcast();
     final done = Completer<void>();
     final failures = <FlatpakTransactionFailure>[];
+    var overall = 0;
 
     final txHandle = FlatpakBindings.txCreate(
       _workerHandle,
@@ -134,6 +145,7 @@ class TransactionBridge {
       switch (msg[0]) {
         case 0x10:
           final p = GlazeCodec.decodeTransactionProgress(msg, 1);
+          overall = max(overall, p.overallPercent);
           if (!ctrl.isClosed) {
             ctrl.add(
               TransactionProgress(
@@ -143,6 +155,7 @@ class TransactionBridge {
                 bytesTransferred: p.bytesTransferred,
                 bytesTotal: p.bytesTotal,
                 status: p.status,
+                overallPercent: overall,
               ),
             );
           }

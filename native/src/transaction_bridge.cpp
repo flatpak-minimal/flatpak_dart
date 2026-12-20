@@ -50,15 +50,38 @@ const char* safe_str(const char* s) {
     return s ? s : "";
 }
 
+// libflatpak lists the operations in the order in which it runs them.
+OverallShare share_of(FlatpakTransaction* tx, FlatpakTransactionOperation* op) {
+    OverallShare share;
+    GList* ops = flatpak_transaction_get_operations(tx);
+    for (GList* l = ops; l != nullptr; l = l->next) {
+        auto* other = static_cast<FlatpakTransactionOperation*>(l->data);
+        if (flatpak_transaction_operation_get_is_skipped(other)) {
+            continue;
+        }
+        const uint64_t weight =
+            OverallShare::kBaseWeight + flatpak_transaction_operation_get_download_size(other);
+        if (other == op) {
+            share.before = share.total;
+            share.weight = weight;
+        }
+        share.total += weight;
+    }
+    g_list_free_full(ops, g_object_unref);
+    return share;
+}
+
 }  // anonymous namespace
 
 // ── GObject signal handlers ─────────────────────────────────────────────────
 
-static void on_new_operation(FlatpakTransaction*, FlatpakTransactionOperation* op,
+static void on_new_operation(FlatpakTransaction* tx, FlatpakTransactionOperation* op,
                              FlatpakTransactionProgress* prog, gpointer port_ptr) {
     auto port = *static_cast<Dart_Port*>(port_ptr);
     auto ref = std::string(safe_str(flatpak_transaction_operation_get_ref(op)));
     auto kind = std::string(op_kind_str(flatpak_transaction_operation_get_operation_type(op)));
+
+    const OverallShare share = share_of(tx, op);
 
     // Post an immediate "starting" event so Dart knows this op exists
     TransactionProgress start;
@@ -68,12 +91,14 @@ static void on_new_operation(FlatpakTransaction*, FlatpakTransactionOperation* o
     start.bytesTransferred = 0;
     start.bytesTotal = 0;
     start.status = "Starting";
+    start.overall = share.percent(0);
     post_glaze(port, 0x10, start);
 
     auto* ctx = new ProgressCtx{
         .port = port,
         .ref = ref,
         .op_kind = kind,
+        .share = share,
     };
     // g_signal_connect_data with notify frees ctx when the signal disconnects.
     g_signal_connect_data(
@@ -87,6 +112,7 @@ static void on_new_operation(FlatpakTransaction*, FlatpakTransactionOperation* o
             p.bytesTransferred = flatpak_transaction_progress_get_bytes_transferred(prog);
             p.bytesTotal = 0;  // no get_bytes_total API; use p.progress (0-100%) instead
             p.status = safe_str(flatpak_transaction_progress_get_status(prog));
+            p.overall = ctx->share.percent(p.progress);
 
             post_glaze(ctx->port, 0x10, p);
         }),
@@ -94,7 +120,7 @@ static void on_new_operation(FlatpakTransaction*, FlatpakTransactionOperation* o
         static_cast<GConnectFlags>(0));
 }
 
-static void on_operation_done(FlatpakTransaction*, FlatpakTransactionOperation* op,
+static void on_operation_done(FlatpakTransaction* tx, FlatpakTransactionOperation* op,
                               const char* /*commit*/, FlatpakTransactionResult /*result*/,
                               gpointer port_ptr) {
     auto port = *static_cast<Dart_Port*>(port_ptr);
@@ -106,6 +132,7 @@ static void on_operation_done(FlatpakTransaction*, FlatpakTransactionOperation* 
     done.bytesTransferred = 0;
     done.bytesTotal = 0;
     done.status = "Done";
+    done.overall = share_of(tx, op).percent(100);
     post_glaze(port, 0x10, done);
 }
 
