@@ -11,6 +11,7 @@
 #pragma once
 #include <flatpak/flatpak.h>
 
+#include <algorithm>
 #include <condition_variable>
 #include <mutex>
 #include <queue>
@@ -43,6 +44,30 @@ struct PendingTx {
     std::vector<TxOp> ops;
 };
 
+// ── OverallShare — the part of a transaction that one operation makes up ─
+//
+// Operations run one after the other, each with its own 0-100. Weighting them
+// by download size gives one percentage for the transaction.
+
+struct OverallShare {
+    uint64_t before{};  // weight of the operations ahead of this one
+    uint64_t weight{};  // weight of this one
+    uint64_t total{};   // weight of all
+
+    // Added to each download size, so that an operation with nothing to download, such as an
+    // uninstall, counts too.
+    static constexpr uint64_t kBaseWeight = uint64_t{1024} * 1024;
+
+    [[nodiscard]] uint32_t percent(uint32_t progress) const {
+        if (total == 0) {
+            return 0;
+        }
+        const double done = static_cast<double>(before) +
+                            static_cast<double>(weight) * std::min(progress, 100U) / 100.0;
+        return static_cast<uint32_t>(std::min(100.0, done * 100.0 / static_cast<double>(total)));
+    }
+};
+
 // ── ProgressCtx — per-operation context for the progress signal ──────────
 //
 // Captures the ref string at on_new_operation time so the progress handler
@@ -53,6 +78,7 @@ struct ProgressCtx {
     Dart_Port port;
     std::string ref;      // captured from FlatpakTransactionOperation
     std::string op_kind;  // "install" | "update" | "uninstall"
+    OverallShare share;
 };
 
 // ── TransactionWorker — serial queue, one per FlatpakInstallation ────────

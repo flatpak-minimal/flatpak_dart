@@ -60,7 +60,44 @@ final _goldenFpMetadataEntry = Uint8List.fromList(<int>[
   0x6c, 0x6b,
 ]);
 
+final _goldenTransactionProgress = Uint8List.fromList(<int>[
+  0x10, // frame discriminator
+  // op = "install"
+  0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x69, 0x6e,
+  0x73, 0x74, 0x61, 0x6c, 0x6c,
+  // ref = "app/a/b/c"
+  0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x61, 0x70,
+  0x70, 0x2f, 0x61, 0x2f, 0x62, 0x2f, 0x63,
+  // progress = 75
+  0x4b, 0x00, 0x00, 0x00,
+  // bytesTransferred = 1024
+  0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  // bytesTotal = 2048
+  0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  // status = "Done"
+  0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x44, 0x6f,
+  0x6e, 0x65,
+  // overall = 42
+  0x2a, 0x00, 0x00, 0x00,
+]);
+
 void main() {
+  group('TransactionProgress wire format', () {
+    test('decodes the C++ golden buffer', () {
+      final p = GlazeCodec.decodeTransactionProgress(
+        _goldenTransactionProgress,
+        1,
+      );
+      expect(p.op, 'install');
+      expect(p.ref, 'app/a/b/c');
+      expect(p.progressPercent, 75);
+      expect(p.bytesTransferred, 1024);
+      expect(p.bytesTotal, 2048);
+      expect(p.status, 'Done');
+      expect(p.overallPercent, 42);
+    });
+  });
+
   group('FpInstallationInfo wire format', () {
     test('decodes the C++ golden buffer', () {
       final info = GlazeCodec.decodeInstallationInfo(
