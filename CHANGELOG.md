@@ -1,3 +1,9 @@
+## 0.6.1
+
+- Add `TransactionProgress.overallPercent`, the progress of the whole
+  transaction. `progressPercent` starts again at 0 for each runtime and
+  extension that comes with an app.
+
 ## 0.6.0
 
 - **Breaking:** require appstream_dart 0.5.0, which escapes `&`, `<`, `>` and
