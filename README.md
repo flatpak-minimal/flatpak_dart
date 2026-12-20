@@ -92,7 +92,7 @@ In a Flutter app, just add the dependency — `flutter run -d linux` /
 
 ```yaml
 dependencies:
-  flatpak_dart: ^0.6.0
+  flatpak_dart: ^0.6.1
 ```
 
 <details>
